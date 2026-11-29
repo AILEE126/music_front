@@ -255,7 +255,7 @@ const warmSearch = () => warmP || (warmP = (async () => {
   // 오류 신고 (admin players) is counted here, and the songs aren't gone through at all
   const sc = VDB.cats, cnt = catsReady(all) ? null : filterCatsCounter(true, sc), cf = VDB.filter, cm = VDB.master;
   if (sc) {
-    if (cnt && typeof ADM !== "undefined") for (const vid of ADM.byVid.keys()) { const it = VDB.itemById(vid); if (it) for (const r of reportKindsOf(it)) cnt.inc("report", r); }
+    if (cnt && typeof ADM !== "undefined") for (const vid of admRepVids()) { const it = VDB.itemById(vid); if (it) for (const r of reportKindsOf(it)) cnt.inc("report", r); }
   } else for (let i = 0; i < all.length; i++) { verOf(all[i], all); if (cnt) cnt.add(all[i]); if (!(i & 1023)) { warmStep("family", i, all.length); await tick(); } }
   if (cnt) {
     const types = new Map();  // the server sends VocaDB's type — named here as sfCats does

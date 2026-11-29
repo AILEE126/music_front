@@ -12,7 +12,7 @@
      선택 모드 → 모두 고르기 → '선택한 곡을 자동 싱크 대상으로' leaves the picked songs' ids in
      Server/data/auto_sync_targets.json; the server's 자동 싱크 run choice 지정 대상 then runs those songs (music_backend vocadb/auto_sync.py
      — it leaves out hand-made syncs, waiting edits … itself). '자동 싱크 대상 비우기' empties the list. */
-const ADM = {byVid: new Map(), syncRid: new Map(), repAt: new Map(), fixed: new Map(), busy: false, last: 0, sel: null, anchor: -1, ok: false, tok: ""};
+const ADM = {byVid: new Map(), syncAll: new Map(), syncRid: new Map(), repAt: new Map(), fixed: new Map(), busy: false, last: 0, sel: null, anchor: -1, ok: false, tok: ""};
 const ADM_CACHE = "adm.reports", ADM_EVERY = 10 * 60 * 1000;
 const isAdmin = () => ADM.ok && typeof LOCAL !== "undefined" && LOCAL.ready && LOCAL.canWrite;
 /* is this token a 관리자 token? (looked up again whenever the token changes and at every reload of the reports) */
@@ -23,7 +23,14 @@ async function admCheck() {
   const h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(tok)))].map(b => b.toString(16).padStart(2, "0")).join("");
   return ADM.ok = !!(list && (list.tokens || []).some(t => t.sha256 === h && t.perm === "관리자"));
 }
-reportKindsOf = it => { const s = isAdmin() && ADM.byVid.get(String(it.vocadb || "")); return s ? [...s] : []; };
+// '싱크 수정 (완료된 것 포함)' (user request 2026-11-29): every song a 싱크 수정 report was ever sent for, handled ones too
+const ADM_SYNC_ALL = "싱크 수정 (완료된 것 포함)";
+reportKindsOf = it => {
+  if (!isAdmin()) return [];
+  const vid = String(it.vocadb || ""), s = ADM.byVid.get(vid);
+  return [...(s || []), ...(ADM.syncAll.has(vid) ? [ADM_SYNC_ALL] : [])];
+};
+const admRepVids = () => new Set([...ADM.byVid.keys(), ...ADM.syncAll.keys()]);  // songs with any report kind above
 const admSyncWaits = it => isAdmin() && ADM.syncRid.has(String(it.vocadb || ""));
 const admRowCls = it => ADM.sel && ADM.sel.has(keyOf(it)) ? " sel" : "";
 
@@ -38,7 +45,7 @@ async function admLoad() {
   ADM.busy = true; ADM.last = Date.now();
   try {
     const was = ADM.ok;
-    if (!await admCheck()) { if (was) { if (ADM.sel) admSelEnd(); ADM.byVid = new Map(); ADM.syncRid = new Map(); ADM.repAt = new Map(); admChanged(); } return; }
+    if (!await admCheck()) { if (was) { if (ADM.sel) admSelEnd(); ADM.byVid = new Map(); ADM.syncAll = new Map(); ADM.syncRid = new Map(); ADM.repAt = new Map(); admChanged(); } return; }
     const d = LOCAL.data;
     // pend: the songs whose edited sync really waits (Server/data/sync_pending/vocadb/<id>.json — 반영 · 버리기 delete it).
     // User report 2026-11-24: syncs applied long ago kept showing as 확인대기 — the list's 'done' is one PC's record, so a
@@ -60,16 +67,19 @@ async function admLoad() {
       for (const x of (q && q.syncs) || []) if (x && x.sync) fixed.set(String(x.vocadb), x.sync);
     });
     ADM.fixed = fixed;
-    const by = new Map(), sync = new Map(), at = new Map();
+    const by = new Map(), sync = new Map(), at = new Map(), all = new Map();
     for (const id of ids) {
       const k = known[id], [kind, vid] = k ? [k.kind, k.vocadb] : cache[id] || ["", ""];
+      if (kind === "싱크 수정" && vid && !all.has(vid)) {  // ids in time order → the oldest (신고 들어온 순)
+        all.set(vid, id); (at.get(vid) || at.set(vid, new Map()).get(vid)).set(ADM_SYNC_ALL, id);
+      }
       if ((k && k.done) || queued.has(id) || !kind || !vid || (kind === "싱크 수정" && (fixed.has(vid) || (pend && !pend.has(vid))))) continue;
       (by.get(vid) || by.set(vid, new Set()).get(vid)).add(kind);
       const ka = at.get(vid) || at.set(vid, new Map()).get(vid);
       if (!ka.has(kind)) ka.set(kind, id);  // ids are in time order → per kind the oldest (신고 들어온 순, filter_panel.js repAt)
       if (kind === "싱크 수정") sync.set(vid, id);  // the newest stays
     }
-    ADM.byVid = by; ADM.syncRid = sync; ADM.repAt = at;
+    ADM.byVid = by; ADM.syncAll = all; ADM.syncRid = sync; ADM.repAt = at;
     admChanged();
   } catch (e) { console.warn("관리자: 오류 신고 목록을 못 읽음:", e.message || e); }
   finally { ADM.busy = false; }
