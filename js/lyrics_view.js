@@ -241,6 +241,7 @@ function songTimes() {
   times = sj && (song.sync_state === "ok" || song.sync_state === "resync") ? sj.times : null;  // 재싱크 필요여도 지난 싱크로 우선 표시
   offset = sj ? +sj.offset || 0 : 0;
 }
+const syncAsk = () => !times && !editing && !!(cur && cur.site !== "local");  // 싱크 button → 싱크 신청 (btnEdit)
 function renderSyncChip() {
   const c = $("syncChip"), sj = song && song.sync;
   let txt = "싱크 없음", cls = "b sync";
@@ -270,6 +271,7 @@ function renderSyncChip() {
   $("failChip").hidden = !fail;
   if (fail) { $("failChip").textContent = `자동 싱크 실패: ${fail.reason}`; $("failChip").title = `${fail.at} · 모델 ${fail.model || "?"}`; }
   $("btnEdit").disabled = !has;
+  $("btnEdit").title = syncAsk() ? "자동 싱크가 없는 곡 — 누르면 싱크 신청 (오류 신고)" : "가사 줄마다 시간을 직접 찍어 싱크 맞추기";
   partsBtn();
   offOff(!times && !editing);
 }
@@ -670,6 +672,9 @@ $("btnEdit").onclick = async () => {
     if (editChanged() && !await uiConfirm("고친 내용을 저장하지 않고 편집을 끝낼까요?", "끝내기")) return;
     stopEdit(); renderLyrics(); return;
   }
+  // no sync of the server's (none · failed · lyrics changed) → no sync edit, the report opens as 싱크 신청 instead
+  // (user request 2026-11-29: "자동싱크 없으면 유저싱크 못만드는것으로" — admins too; an mp3 folder song keeps its own edit)
+  if (syncAsk()) return openReport({kind: "싱크 신청", it: cur});
   // OPEN CHANNEL (user request 2026-11-20): syncing leaves the channel — asked first; the channel's song stays here to sync
   if (typeof LT !== "undefined" && LT.chOn && LT.role) {
     if (!await uiConfirm("싱크를 수정하면 OPEN CHANNEL 에서 나가집니다. 나가고 싱크를 수정할까요?", "나가고 싱크 수정")) return;
