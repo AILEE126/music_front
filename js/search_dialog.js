@@ -37,6 +37,7 @@ function withBusy(dlg, work, ready = searchBase) {
 function searchReset() {
   closeDD(); closeFSet();
   $("sQ").value = "";
+  $("sField").value = "all"; $("sQ").placeholder = S_PH.all;  // 검색 대상: 전체
   store.set("sScope", "all"); $("sScope").value = "all";
   S.play = "";  // 재생가능 | 재생불가능 (admin): every song again — before FE.set draws the bar
   FE.set(null);  // 원곡만 · 인기순 0번부터 1000곡 (filter_editor.js)
@@ -54,6 +55,42 @@ function openSearch() {
 $("btnSearch").onclick = () => ONLINE ? openSearch() : openAddSongs();  // LOCAL: 곡 추가 (playlist_panel.js)
 $("sClose").onclick = () => $("searchDlg").close();
 $("searchDlg").addEventListener("click", e => { if (e.target === $("searchDlg")) $("searchDlg").close(); });  // outside the box
+/* 검색 대상 (user request 2026-11-29: "note" brought many songs with no note in the title — romaji other names 'Mahou no Te',
+   producer 'Last Note.'): 전체 = every name (searchHay, as before) · 제목 = the titles · 아티스트 = producers · vocals ·
+   엔진 = vocals + 음성 합성 엔진 tags. Not 전체: a query without spaces stays inside one word ('note' no longer finds 'Not
+   Enough' / 'Kimi no Te'); one typed with spaces may cross spaces over whole words ('will not end' finds 'Will Not End').
+   Names of a list (',') are never joined. Each open starts at 전체 */
+const S_FIELDS = {
+  title: it => [it.title, it.kara_title, it.orig, it.ja, it.en],
+  artist: it => it.composer || it.singer ? `${it.composer || ""},${it.singer || ""}`.split(",") : [it.artist],
+  engine: it => String(it.singer || "").split(","),
+};
+const S_PH = {all: "제목·원제·가수·프로듀서 (Enter)", title: "제목 (Enter)", artist: "프로듀서·가수 (Enter)", engine: "보컬 엔진·보이스뱅크 (Enter)"};
+function wordHit(s, v, cross) {
+  const ws = String(s || "").split(/\s+/).map(fold).filter(Boolean), t = ws.join("");
+  for (let i = t.indexOf(v), at = new Set([0]), n = 0; i >= 0; i = t.indexOf(v, i + 1)) {
+    if (at.size === 1) for (const w of ws) at.add(n += w.length);  // word edges, made at the first hit
+    const e = i + v.length;
+    let inner = false;
+    for (const b of at) if (b > i && b < e) { inner = true; break; }
+    if (!inner || cross && at.has(i) && at.has(e)) return true;
+  }
+  return false;
+}
+let engTags = {v: null, set: null};  // 음성 합성 엔진 tags matching the query — found once per query
+function sMatcher(v, q) {
+  const get = S_FIELDS[$("sField").value];
+  if (!get) return it => FKIND.text[1](it, v);
+  const cross = /\s/.test(q);
+  let tags = null;
+  if ($("sField").value === "engine") {
+    if (engTags.v !== v + cross) engTags = {v: v + cross, set: new Set((VDB.master?.tag || []).map(t => t.name).filter(n => tagGroupOf(n) === "음성 합성 엔진" && wordHit(n, v, cross)))};
+    if (engTags.set.size) tags = engTags.set;
+  }
+  // searchHay first (kept on the song): only its few hits are split into words
+  return it => searchHay(it).includes(v) && get(it).some(s => s && wordHit(s, v, cross)) || !!tags && it.tags.some(t => tags.has(t));
+}
+$("sField").onchange = () => { $("sQ").placeholder = S_PH[$("sField").value]; runSearch(); };
 $("sGo").onclick = () => runSearch();
 let sTimer = 0;
 $("sQ").addEventListener("input", () => { clearTimeout(sTimer); sTimer = setTimeout(runSearch, 200); });  // as you type (local, no request)
@@ -210,7 +247,7 @@ async function runSearch(keep) {
   S.q = q;
   try {
     let its = await filteredScope(FE.live(), tick);
-    if (v) { await searchText(); await tick(); its = await chunkFilter(its, it => FKIND.text[1](it, v), tick); }  // searchText: filter_panel.js
+    if (v) { await searchText(); await tick(); its = await chunkFilter(its, sMatcher(v, q), tick); }  // searchText: filter_panel.js
     // 범위 (user request 2026-11-22: the filter's 'n번부터 n곡' — part of the filter, so the result itself is that range)
     const total = its.length, cut = FE.from > 0 || FE.n > 0;
     if (cut) its = its.slice(FE.from, FE.n > 0 ? FE.from + FE.n : undefined);
@@ -222,7 +259,7 @@ async function runSearch(keep) {
     if (!keep) $("sList").scrollTop = 0;
     // 검색결과 N곡 · 재생 가능 M곡 (user request 2026-11-15: songs without a video are found but can't go in the playlist)
     renderSearch(`검색결과 ${all.toLocaleString()}곡${cut ? ` (맞는 곡 ${total.toLocaleString()}곡 중 ${filterRange(FE.filter())})` : ""} · 재생 가능 ${nPlay.toLocaleString()}곡`
-      + (S.play ? ` · ${S.play === "ok" ? "재생 가능" : "재생 불가능"}만 보기 ${its.length.toLocaleString()}곡` : "") + (q ? ` — "${q}"` : ""));
+      + (S.play ? ` · ${S.play === "ok" ? "재생 가능" : "재생 불가능"}만 보기 ${its.length.toLocaleString()}곡` : "") + (q ? ` — ${$("sField").value === "all" ? "" : $("sField").selectedOptions[0].text + " "}"${q}"` : ""));
   } catch (e) { if (e !== STALE) throw e; }
   finally { if (gen === searchGen) listBusy(false); }
 }

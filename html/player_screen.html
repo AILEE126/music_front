@@ -249,6 +249,8 @@
   <div class="dlg-body">
     <div class="srow">
       <input type="search" id="sQ" placeholder="제목·원제·가수·프로듀서 (Enter)" autocomplete="off" spellcheck="false">
+      <select id="sField" title="검색어를 어디에서 찾을지"><!-- 검색 대상 (user request 2026-11-29) -->
+        <option value="all">전체</option><option value="title">제목</option><option value="artist">아티스트</option><option value="engine">엔진</option></select>
       <select id="sScope" title="어디서 찾을지">
         <option value="all">전체 곡</option><option value="kara">노래방 곡만</option><option value="ours">가사·싱크 있는 곡</option></select>
       <button class="primary" id="sGo">검색</button>
