@@ -285,7 +285,7 @@ function offOff(off) { for (const id of ["offMinus", "offMinusS", "offPlusS", "o
    (language · source); 발음 made by the server = 자동 생성 (lines it had no reading for keep VocaDB's romaji). Lines marked
    auto make a row 자동 생성 too (translation engine not built yet). A row with no lines = 없음. */
 const LANG_KO = {ja: "일본어", en: "영어", ko: "한국어", zh: "중국어", cmn: "중국어", es: "스페인어", fr: "프랑스어", ru: "러시아어", de: "독일어", id: "인도네시아어", th: "태국어", tl: "타갈로그어"};
-const WIKI_KO = {namu: "나무위키", vocaro: "보카로 가사위키", unknown: "출처 모름 (구버전)"};
+const WIKI_KO = {namu: "나무위키", vocaro: "보카로 가사위키", asr: "가사 자동 인식", unknown: "출처 모름 (구버전)"};
 function lyricsSources(s) {
   const lines = s.groups.flatMap(g => g.cols ? g.cols.flatMap(c => c.lines || []) : g.lines);
   const link = (text, url) => /^https?:\/\//.test(url || "") ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>` : esc(text);
@@ -298,6 +298,7 @@ function lyricsSources(s) {
   const row = role => {
     const ls = lines.filter(l => l.role === role && l.text);
     if (!ls.length) return "없음";
+    if (s.lyrics_kind === "asr") return "자동 생성";  // 가사 자동 인식: every line is the program's
     const m = info[role], nAuto = ls.filter(l => l.auto).length;
     if (m && m.by === "auto") return nAuto === ls.length || !m.fill ? "자동 생성" : `자동 생성 + ${vdb(m.fill)} (${ls.length - nAuto}줄)`;
     const base = m ? vdb(m) : wiki || "출처 모름";
@@ -321,21 +322,38 @@ function renderLyrics() {
   }
   const matched = (song.sync && song.sync.matched) || [];
   const notes = (song.notes || []).length ? `<div class="lnotes">${song.notes.map(esc).join("<br>")}</div>` : "";
+  // 가사 자동 인식 (user request 2026-11-29): red, above everything · every line gets the 자동 badge, in red (#lyrics.asr)
+  const asr = song.lyrics_kind === "asr" ? '<div class="lasr">자동 생성된 가사는 부정확할 수 있습니다</div>' : "";
   const partTag = p => p ? `<div class="part" style="--pc:${/^#[0-9a-f]{6}$/i.test(p.color) ? inkOf(p.color) : "transparent"}">${
     (p.colors || [null]).map(c => c && /^#[0-9a-f]{6}$/i.test(c) ? `<i style="--pc:${inkOf(c)}"></i>` : "<i></i>").join("")}${esc(p.name)}</div>` : "";
   // 동시에 부르는 묶음(g.cols): 보컬마다 칸을 나란히 (칸 위에 그 보컬 이름)
   const lyring = editing && editMode === "lyrics";  // 가사편집: row buttons under each group, the open row as inputs
-  box.innerHTML = lyricsSources(song) + notes + song.groups.map((g, i) => `<div class="g${times && song.sync.method !== "manual" && matched[i] === false ? " guess" : ""}" data-i="${i}">
-      ${lyring && i === lyrEdit ? lyrEditor(g) : g.cols ? lyrCols(g, p => partTag(p) || '<div class="part">&nbsp;</div>') : partTag(g.part) + g.lines.map(l => lyrLine(l.role + (l.auto ? " auto" : "") + (l.lang ? ` xl-${l.lang}` : ""), l.text, g.vc)).join("")}
+  box.innerHTML = asr + lyricsSources(song) + notes + song.groups.map((g, i) => `<div class="g${times && song.sync.method !== "manual" && matched[i] === false ? " guess" : ""}" data-i="${i}">
+      ${lyring && i === lyrEdit ? lyrEditor(g) : g.cols ? lyrCols(g, p => partTag(p) || '<div class="part">&nbsp;</div>') : partTag(g.part) + g.lines.map(l => lyrLine(l.role + (l.auto || asr ? " auto" : "") + (l.lang ? ` xl-${l.lang}` : ""), l.text, g.vc)).join("")}
       <div class="prog"><i></i></div>
       <div class="stamp"><button data-d="-0.1" title="0.1초 앞으로">&lt;&lt;</button><button data-d="-0.01" title="0.01초 앞으로">&lt;</button><span class="tv" title="눌러서 시간을 직접 고침"></span><button data-d="0.01" title="0.01초 뒤로">&gt;</button><button data-d="0.1" title="0.1초 뒤로">&gt;&gt;</button></div>
       ${lyring && i !== lyrEdit ? lyrTools(g) : ""}
     </div>`).join("");
-  box.className = (times && !editing ? "" : "nosync ") + (editing ? {sync: "editing ", parts: "parting ", lyrics: "lyring "}[editMode] : "") + ($("showR").checked ? "" : "hide-r ") + ($("showT").checked ? "" : "hide-t ") + ($("showP").checked ? "" : "hide-p ");
+  box.className = (times && !editing ? "" : "nosync ") + (editing ? {sync: "editing ", parts: "parting ", lyrics: "lyring "}[editMode] : "") + ($("showR").checked ? "" : "hide-r ") + ($("showT").checked ? "" : "hide-t ") + ($("showP").checked ? "" : "hide-p ") + (asr ? "asr " : "");
   renderXLang();
   box.scrollTop = 0;
   if (editing && editMode === "sync") renderStamps();
+  asrDiffShow();
   tick(true);
+}
+/* 가사 자동 인식 + 가사편집 (user request 2026-11-29: "유저가 수정하면 어디가 어떻게 바뀌었는지 … 관리자모드 > 싱크 들어갔을때"): while an
+   admin is in 싱크, each line changed from the recognized one shows what was heard, added lines say so and deleted lines
+   show where they were — the server's asr_diff (export_lyrics._asr_diff). Shown while the lines are the ones it was made
+   for (a row added · deleted in this edit hides it until saved). */
+function asrDiffShow() {
+  const box = $("lyrics"), d = song && song.asr_diff;
+  box.querySelectorAll(".asrd").forEach(el => el.remove());
+  if (!d || !editing || editMode !== "sync" || !(typeof isAdmin === "function" && isAdmin()) || d.rows.length !== song.groups.length) return;
+  const gs = box.querySelectorAll(".g"), add = (el, cls, html, before) => el && el.insertAdjacentHTML(before ? "afterbegin" : "beforeend", `<div class="asrd ${cls}">${html}</div>`);
+  d.rows.forEach((r, i) => r && add(gs[i], r.add ? "add" : "was", r.add ? "자동 인식에 없던 줄 (추가함)" : `자동 인식: <s>${esc(r.was)}</s>`));
+  for (const [i, t] of d.gone) add(gs[i] || gs[gs.length - 1], "gone", `지운 줄: <s>${esc(t)}</s>`, !!gs[i]);
+  const n = d.rows.filter(Boolean).length + d.gone.length;
+  if (n) box.querySelector(".lsrc")?.insertAdjacentHTML("afterend", `<div class="asrd sum">자동 인식 가사에서 바뀐 곳 ${n}줄</div>`);
 }
 
 $("lyrics").addEventListener("click", e => {
@@ -589,6 +607,7 @@ function stopEdit() {
   $("lyrics").classList.remove("editing", "parting", "lyring", "nostamp");
   $("lyrics").classList.toggle("nosync", !times);
   $("lyrics").querySelectorAll(".g.cursor").forEach(el => el.classList.remove("cursor"));
+  asrDiffShow();
 }
 function setEditMode(m) {
   if (m !== "sync" && !parting) m = "sync";
@@ -598,6 +617,7 @@ function setEditMode(m) {
   // 싱크: '싱크 모든 동작 확인' right after the guide text, like a "more" link (user request 2026-11-26 — it was a line of
   // its own above 저장 · 취소 and took too much room)
   $("editGuide").innerHTML = EDIT_GUIDE[m] + (m === "sync" ? ' <button id="btnEditHelp">싱크 모든 동작 확인</button>' : "");
+  asrDiffShow();
   $("offBox").hidden = $("undoBox").hidden = m !== "sync";
   $("partRow").hidden = m !== "parts";
   if (m !== "parts") $("partNew").hidden = true;

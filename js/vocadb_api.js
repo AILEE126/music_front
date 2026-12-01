@@ -158,6 +158,7 @@ const VSONG_GET = {
   lft() { return vours(this).ft || undefined; },  // the donor's title where the list shows another name
   parts() { return vours(this).parts ? 1 : undefined; },  // lyrics name the vocal of some groups — list badge 파트분리 (2026-11-21)
   chart() { return vours(this).chart ? 1 : undefined; },  // the sync has a rhythm-game chart — 곡 상태 '리듬게임' (2026-11-27)
+  asr() { return vours(this).asr ? 1 : undefined; },  // lyrics made by the server's 가사 자동 인식 — admin filter '자동 생성 가사' (2026-11-29)
   files() { const f = vcol(this, "files"); return Array.isArray(f) && f.length ? f : undefined; },  // 파일 포맷 태그 [[종류, 주소, 설명], …]
   flags() {  // 곡 상태 (song_filter.js FLAGS) — worked out once (q)
     let q = this.q;

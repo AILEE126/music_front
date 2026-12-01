@@ -25,12 +25,17 @@ async function admCheck() {
 }
 // '싱크 수정 (완료된 것 포함)' (user request 2026-11-29): every song a 싱크 수정 report was ever sent for, handled ones too
 const ADM_SYNC_ALL = "싱크 수정 (완료된 것 포함)";
+// '자동 생성 가사' (user request 2026-11-29: "관리자 필터링에 해당 곡들만 나오게"): lyrics made by the server's 가사 자동 인식
+const ADM_ASR = "자동 생성 가사";
 reportKindsOf = it => {
   if (!isAdmin()) return [];
   const vid = String(it.vocadb || ""), s = ADM.byVid.get(vid);
-  return [...(s || []), ...(ADM.syncAll.has(vid) ? [ADM_SYNC_ALL] : [])];
+  return [...(s || []), ...(ADM.syncAll.has(vid) ? [ADM_SYNC_ALL] : []), ...(it.asr ? [ADM_ASR] : [])];
 };
-const admRepVids = () => new Set([...ADM.byVid.keys(), ...ADM.syncAll.keys()]);  // songs with any report kind above
+// songs with any report kind above (the 가사 자동 인식 songs found once per song list — a few hundred of 98만)
+let admAsr = {all: null, ids: []};
+const admAsrIds = () => { if (!isAdmin()) return []; const all = VDB.all(); if (admAsr.all !== all) admAsr = {all, ids: all.filter(it => it.asr).map(it => String(it.vocadb))}; return admAsr.ids; };
+const admRepVids = () => new Set([...ADM.byVid.keys(), ...ADM.syncAll.keys(), ...admAsrIds()]);
 const admSyncWaits = it => isAdmin() && ADM.syncRid.has(String(it.vocadb || ""));
 const admRowCls = it => ADM.sel && ADM.sel.has(keyOf(it)) ? " sel" : "";
 
