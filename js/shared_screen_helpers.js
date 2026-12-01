@@ -264,7 +264,7 @@ const SET_KEYS = {
   font: ["font.ja", "font.etc", "font.bold_ja", "font.bold_etc"],
   m: ["m.report", "m.overlay", "m.zoom", "m.ear.connectPlay", "m.ear.unplugPause", "m.ear.ask"],
   play: ["play.fadein", "play.fadeout"],  // ⚙ › 재생 (2026-11-19)
-  vov: ["vo.v_enabled", "vo.v_opacity", "vo.v_clickthrough"],  // ⚙ › 영상 오버레이 (2026-11-28, PC player only)
+  vov: ["vo.v_opacity", "vo.v_clickthrough"],  // ⚙ › 영상 오버레이 (2026-11-28, PC player only)
   addon: ["addon.get"],  // ⚙ › 추가기능 (2026-11-19, PC only)
   app: ["app.apk"],  // ⚙ › 앱 설치 (2026-11-22, web only — PC and phone)
 };
@@ -328,7 +328,7 @@ function ovPreview(d) {
   const av = (d.querySelector('[data-k="align"]:checked') || {}).value || "center", al = {left: "flex-start", right: "flex-end"}[av] || "center";  // 정렬 (2026-11-20)
   box.innerHTML = `<div class="ovprevhd">미리보기</div><div class="ovbox" style="width:${Math.min(100, num("width_pct", 60))}%;--al:${al};--ta:${av}">${h}</div>`;  // 가로 폭 = % of the screen (2026-11-20) → % of the preview
 }
-const OVSET_DEFAULTS ={x: -1, y: -1, width: 1100, width_pct: 60, align: "center", size: 22, info_size: 12, outline: 2, opacity: 100, clickthrough: false, target: "ffxiv_dx11", info: true, editing_at: 0, quit_at: 0, enabled: true, font_ja: "", font_etc: "", font_bold_ja: false, font_bold_etc: false, v_enabled: true, v_opacity: 100, v_clickthrough: false};  // font_*: font_setting.js · v_*: 영상 오버레이
+const OVSET_DEFAULTS ={x: -1, y: -1, width: 1100, width_pct: 60, align: "center", size: 22, info_size: 12, outline: 2, opacity: 100, clickthrough: false, target: "ffxiv_dx11", info: true, editing_at: 0, quit_at: 0, enabled: true, font_ja: "", font_etc: "", font_bold_ja: false, font_bold_etc: false, v_opacity: 100, v_clickthrough: false};  // font_*: font_setting.js · v_*: 영상 오버레이
 async function openPlayerSettings(want = "") {  // want: the part to show (e.g. "addon" from the Bilibili warning)
   let c, progs = [];
   LOCAL.ovEnable();  // from now on this browser talks to the overlay (no folder picking — user request)
@@ -374,8 +374,7 @@ async function openPlayerSettings(want = "") {  // want: the part to show (e.g. 
     <p class="muted">발음·번역 줄은 플레이어의 '발음'·'번역' 체크를 따릅니다.</p>
     <div class="row"><button data-act="reset">위치 처음으로 (화면 아래 가운데)</button></div>
     <div class="ovprev" data-ovprev aria-hidden="true"></div>`)}${vov ? sec("vov", `
-    <p class="muted">영상 위 <b>작은 창</b> 단추로 띄운 창에 써요. 가사 오버레이와 따로 켜고 꺼요. 켜 두면 창 맨 위 막대가 없어지고, 영상을 끌어서 옮겨요.</p>
-    <label class="inline"><input type="checkbox" data-k="v_enabled"> 영상 오버레이 켜기</label>
+    <p class="muted">영상 위 <b>PiP</b> 단추로 창을 띄우면 켜져요 (끄려면 PiP 창을 닫아요). 창 맨 위 막대가 없어지고, 영상을 끌어서 옮겨요.</p>
     <label class="rng">불투명도 <b data-v="v_opacity"></b><input type="range" min="10" max="100" step="5" data-k="v_opacity"></label>
     <label class="inline"><input type="checkbox" data-k="v_clickthrough"> 클릭 통과 (영상을 눌러도 뒤 창으로 — <b>Ctrl+Alt+P</b>로도 켜고 꺼요)</label>
     <p class="muted">가사 오버레이 프로그램이 켜져 있어야 돼요 (Windows).</p>`) : ""}${addon ? sec("addon", `

@@ -13,7 +13,7 @@
 #       설정 창이 열려 있는 동안은 붙일 프로그램과 상관없이 보이고 끌어 옮길 수 있음 (닫으면 원래대로)
 # 알림 영역 아이콘(우클릭): 클릭 통과 · 종료
 # 발음·번역 줄은 플레이어의 '발음'·'번역' 체크를 그대로 따름. 플레이어가 15초 넘게 소식이 없으면(닫힘) 가사를 숨김
-# 영상 오버레이 (2026-11-28): 브라우저의 작은 창(PiP)에 불투명도 · 클릭 통과 · 위 막대 없애기 — 가사와 따로 켜고 끔 (⚙ › 영상 오버레이)
+# 영상 오버레이 (2026-11-28): 플레이어의 PiP 창에 불투명도 · 클릭 통과 · 위 막대 없애기 — PiP 를 띄우면 켜짐 (2026-12-02, ⚙ › 영상 오버레이)
 
 param(
     [Parameter(Position = 0)][string]$Url = '',   # 'musicoverlay:start' 링크로 켰을 때 (bat 처럼 보이기)
@@ -90,7 +90,7 @@ public class PipWin {
         int want = plain ? o : (o | LAYERED | TRANSPARENT) & ~(through ? 0 : TRANSPARENT);
         if (cur != want) SetWindowLong(h, EX, want);
         if ((want & LAYERED) == 0) return;
-        byte a = (byte)(plain ? 255 : Math.Max(25, Math.Min(255, alpha)));
+        byte a = (byte)(plain ? 255 : Math.Max(1, Math.Min(255, alpha)));
         uint k, fl; byte ca;
         if (cur != want || !GetLayeredWindowAttributes(h, out k, out ca, out fl) || ca != a || (fl & 2) == 0)
             SetLayeredWindowAttributes(h, 0, a, 2);  // LWA_ALPHA
@@ -105,11 +105,103 @@ public class PipWin {
             if (k == 0 || b.L != 0 || b.T != top || b.R != w || b.B != hh) SetWindowRgn(h, CreateRectRgn(0, top, w, hh), true);
         } finally { Back(o); }
     }
-    public static void Forget() { foreach (var h in new List<IntPtr>(Orig.Keys)) if (!IsWindow(h)) Orig.Remove(h); }
-    public static void RestoreAll() { foreach (var h in new List<IntPtr>(Orig.Keys)) if (IsWindow(h)) { Look(h, 255, false); Crop(h, 0); } }
+    public static void Forget() { foreach (var h in new List<IntPtr>(Orig.Keys)) if (!IsWindow(h)) Orig.Remove(h); Unsized.RemoveWhere(h => !IsWindow(h)); }
+    public static void RestoreAll() { CopyOff(); foreach (var h in new List<IntPtr>(Orig.Keys)) if (IsWindow(h)) { Look(h, 255, false); Crop(h, 0); Sizable(h, true); } }
+
+    // The browser's own resize border (user 2026-12-02: "세로만 늘리면 세로만, 가로만 늘리면 가로만 — 이렇게 안 되게"): it sizes
+    // the window freely, so on our PiP window it is taken off (WS_THICKFRAME — checked: size and picture stay, the browser
+    // does not put it back) and the page's edges resize it at 16:9 instead. Given back when the window is not ours.
+    static readonly HashSet<IntPtr> Unsized = new HashSet<IntPtr>();
+    public static void Sizable(IntPtr h, bool on) {
+        if (on && !Unsized.Contains(h)) return;
+        int st = GetWindowLong(h, -16), want = on ? st | 0x40000 : st & ~0x40000;
+        if (st != want) { SetWindowLong(h, -16, want); SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, 0x1 | 0x2 | 0x4 | 0x10 | 0x20); }
+        if (on) Unsized.Remove(h); else Unsized.Add(h);
+    }
+
+    // The bar can't be cut (user report 2026-12-02): Chromium draws through DirectComposition, which a window region does
+    // not clip. Instead the PiP window goes see-through (alpha 1 — it still takes the clicks and keeps drawing) and a window
+    // of ours right under it shows its picture below the bar (a DWM thumbnail — checked: full picture, video moving).
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowEx(int ex, string cls, string name, uint style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr p);
+    [DllImport("dwmapi.dll")] static extern int DwmRegisterThumbnail(IntPtr dst, IntPtr src, out IntPtr t);
+    [DllImport("dwmapi.dll")] static extern int DwmUpdateThumbnailProperties(IntPtr t, ref THUMB p);
+    [DllImport("dwmapi.dll")] static extern int DwmUnregisterThumbnail(IntPtr t);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+    // the mouse is over window h (its invisible border too) — not over another window next to it
+    public static bool Under(IntPtr h) { var o = Pm(); try { POINT p; GetCursorPos(out p); return GetAncestor(WindowFromPoint(p), 2) == h; } finally { Back(o); } }
+    [StructLayout(LayoutKind.Sequential)] struct THUMB { public int flags; public RECT dst; public RECT src; public byte op; public bool vis; public bool clientOnly; }
+    // the client area: screen x, y, width, height, and x, y inside the window rect (real px)
+    public static int[] Client(IntPtr h) {
+        var o = Pm();
+        try { RECT w, c; GetWindowRect(h, out w); GetClientRect(h, out c); var p = new POINT(); ClientToScreen(h, ref p); return new[] { p.X, p.Y, c.R, c.B, p.X - w.L, p.Y - w.T }; }
+        finally { Back(o); }
+    }
+    static IntPtr copyWin, thumb, thumbSrc;
+    static int[] copyAt = new int[5];
+    static byte copyA;
+    // the PiP window h shown from `bar` px below its client top, at that place, right under it, opacity alpha
+    public static void Copy(IntPtr h, int bar, byte alpha) {
+        var o = Pm();  // made and placed per-monitor aware: real px like the PiP window's
+        try {
+            if (copyWin == IntPtr.Zero) {  // a plain popup that never takes the mouse or the focus
+                copyWin = CreateWindowEx(LAYERED | TRANSPARENT | TOPMOST | 0x80 | 0x08000000, "Static", "", 0x80000000, 0, 0, 10, 10, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+                copyA = 0; copyAt = new int[5];
+                int round = 2;  // Windows 11's own round corners (user request 2026-12-02 — the copy had square ones)
+                DwmSetWindowAttribute(copyWin, 33, ref round, 4);
+            }
+            if (thumb != IntPtr.Zero && thumbSrc != h) { DwmUnregisterThumbnail(thumb); thumb = IntPtr.Zero; }
+            if (thumb == IntPtr.Zero) { if (DwmRegisterThumbnail(copyWin, h, out thumb) != 0) { thumb = IntPtr.Zero; return; } thumbSrc = h; copyAt = new int[5]; }
+            int[] c = Client(h);
+            int w = c[2], hh = c[3] - bar, top = bar;  // the page exactly: bar = client height − the page's (any screen scale)
+            if (w < 20 || hh < 20) return;
+            var at = new[] { c[0], c[1] + top, w, hh, c[5] + top };
+            if (at[0] != copyAt[0] || at[1] != copyAt[1] || at[2] != copyAt[2] || at[3] != copyAt[3] || at[4] != copyAt[4]) {
+                var p = new THUMB { flags = 1 | 2 | 4 | 8, op = 255, vis = true };
+                p.dst.L = 0; p.dst.T = 0; p.dst.R = w; p.dst.B = hh;
+                p.src.L = c[4]; p.src.T = c[5] + top; p.src.R = c[4] + w; p.src.B = c[5] + top + hh;
+                DwmUpdateThumbnailProperties(thumb, ref p);
+                copyAt = at;
+            }
+            SetWindowPos(copyWin, h, at[0], at[1], w, hh, 0x10 | 0x40);  // just under the PiP window · no activate · show
+            if (alpha != copyA) { SetLayeredWindowAttributes(copyWin, 0, alpha, 2); copyA = alpha; }
+        } finally { Back(o); }
+    }
+    // the PiP window kept at the video's shape (user request 2026-12-02: "영상 비율 맞춰서" — it was resized freely and the
+    // video got black sides): once the mouse is let go after a resize, the side not dragged follows — a width change sets
+    // the height, a height-only change sets the width. The top-left corner stays where it is.
+    static int[] fitSize;
+    static IntPtr fitFor;
+    public static void Fit(IntPtr h, int bar, double ratio) {
+        if (LeftDown()) return;
+        var o = Pm();
+        try {
+            RECT r; GetWindowRect(h, out r);
+            int W = r.R - r.L, H = r.B - r.T;
+            if (fitFor == h && fitSize != null && fitSize[0] == W && fitSize[1] == H) return;
+            bool wide = fitFor != h || fitSize == null || fitSize[0] != W;
+            int[] c = Client(h);
+            int cw = c[2], ch = c[3] - bar, nw = cw, nh = ch;
+            if (wide) nh = (int)Math.Round(cw / ratio); else nw = (int)Math.Round(ch * ratio);
+            if (Math.Abs(nh - ch) > 1 || Math.Abs(nw - cw) > 1) {
+                SetWindowPos(h, IntPtr.Zero, 0, 0, W + nw - cw, H + nh - ch, 0x2 | 0x4 | 0x10);  // no move · no z-order · no activate
+                GetWindowRect(h, out r);
+            }
+            fitFor = h; fitSize = new[] { r.R - r.L, r.B - r.T };
+        } finally { Back(o); }
+    }
+    public static void CopyOff() {
+        if (thumb != IntPtr.Zero) { DwmUnregisterThumbnail(thumb); thumb = IntPtr.Zero; thumbSrc = IntPtr.Zero; }
+        if (copyWin != IntPtr.Zero) ShowWindow(copyWin, 0);
+    }
     public static int[] Cursor() { var o = Pm(); try { POINT p; GetCursorPos(out p); return new[] { p.X, p.Y }; } finally { Back(o); } }
     public static bool LeftDown() { return (GetAsyncKeyState(1) & 0x8000) != 0; }
     public static void MoveTo(IntPtr h, int x, int y) { var o = Pm(); try { SetWindowPos(h, IntPtr.Zero, x, y, 0, 0, 0x1 | 0x4 | 0x10); } finally { Back(o); } }
+    public static void Place(IntPtr h, int x, int y, int w, int hh) { var o = Pm(); try { SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x4 | 0x10); } finally { Back(o); } }
 }
 public class OvWin {
     [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int idx);
@@ -127,7 +219,7 @@ $WS_EX_TRANSPARENT = 0x20; $WS_EX_TOOLWINDOW = 0x80; $WS_EX_LAYERED = 0x80000; $
 
 # 오버레이 버전 (user request 2026-11-19): the player compares it (/ovprograms ver) with this file in its own tools/ folder
 # and asks for the new zip when the running one is older — bump it with every change of this file
-$OV_VER = 11   # 3: a newer bat replaces a running older overlay by itself · 4: parts (names, side by side) · 5: no terminal window (conhost --headless) · 6: negative x kept (no jump back to the middle) · width grows both sides · 7: place = centre, fitted to its monitor (4K · wide · dual) · 가로 폭 in % of the monitor · 정렬 · /frame (구역 표시) · 8: updates itself from music_front main (start · hourly) · 9: owner — only the page that turned it on is shown · 10: 영상 오버레이 (the PiP window: opacity · click-through · bar cut · drag) · 11: the bar found from the page's size × the window's scale
+$OV_VER = 10   # 3: a newer bat replaces a running older overlay by itself · 4: parts (names, side by side) · 5: no terminal window (conhost --headless) · 6: negative x kept (no jump back to the middle) · width grows both sides · 7: place = centre, fitted to its monitor (4K · wide · dual) · 가로 폭 in % of the monitor · 정렬 · /frame (구역 표시) · 8: updates itself from music_front main (start · hourly) · 9: owner — only the page that turned it on is shown · 10: 영상 오버레이 — while the player's PiP is open: that window see-through with a copy of it under it minus the browser's bar (DWM thumbnail), opacity · click-through + the page's lock button, resized at 16:9 by the picture's edges, dragged by the video
 # data folder overlay\: next to tools\ in the player repo; next to this file elsewhere (가사 오버레이 켜기.bat puts it in
 # %USERPROFILE%\MusicPlayerOverlay — play_engine.js ovBat), so a new version of this file keeps the settings
 $script:Root = if ((Split-Path -Leaf $PSScriptRoot) -eq 'tools') { Split-Path -Parent $PSScriptRoot } else { $PSScriptRoot }
@@ -140,7 +232,7 @@ $EDIT_MS = 8000     # 설정 창이 3초마다 '열려 있음'을 알려 줌 →
 $UTF8 = New-Object Text.UTF8Encoding $false
 
 # ---- 설정 (⚙ 설정 창에서 바꿈 · 위치는 끌어 옮길 때 이 창이 씀) — 서버 web_api\lyrics_overlay_files.py 와 같은 기본값 ----
-$DEFAULTS = @{ x = -1; y = -1; cx = $null; width = 1100; width_pct = $null; align = 'center'; size = 22; info_size = 12; outline = 2; opacity = 100; clickthrough = $false; target = 'ffxiv_dx11'; info = $true; editing_at = 0; quit_at = 0; enabled = $true; font_bold_ja = $false; font_bold_etc = $false; font_ja = ''; font_etc = ''; owner = ''; v_enabled = $true; v_opacity = 100; v_clickthrough = $false }  # v_*: 영상 오버레이 (on from the first start — user request 2026-11-28)
+$DEFAULTS = @{ x = -1; y = -1; cx = $null; width = 1100; width_pct = $null; align = 'center'; size = 22; info_size = 12; outline = 2; opacity = 100; clickthrough = $false; target = 'ffxiv_dx11'; info = $true; editing_at = 0; quit_at = 0; enabled = $true; font_bold_ja = $false; font_bold_etc = $false; font_ja = ''; font_etc = ''; owner = ''; v_opacity = 100; v_clickthrough = $false }  # v_*: 영상 오버레이 — on while the player's PiP is open (user request 2026-12-02)
 $script:cfg = $DEFAULTS.Clone()
 $script:cfgWrite = [datetime]::MinValue
 function Read-Json($path) { [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8).TrimStart([char]0xFEFF) | ConvertFrom-Json }
@@ -555,14 +647,17 @@ function Invoke-Http($r) {
             $script:fontCache.Remove($f); $script:cfgWrite = [datetime]::MinValue   # the tick redraws with it
             return '{"ok":true}'
         }
-        '/pip' {     # the player's 작은 창: {open, w, h} its inside size (real px) · {open: false} closed · {drag, x, y} move it
+        '/pip' {     # the player's PiP: {open, w, h, lock} its inside size + the lock button (page px) · {open: false} closed ·
+                     # {drag, x, y} move it · {resize: edge, x, y} resize it · GET → {hover, locked} (the page polls it)
             if ($post) {
                 $b = $r.body | ConvertFrom-Json
                 if ($b.drag) { Start-Drag $b.x $b.y }
-                elseif ($b.open) { $script:pip = @{ w = [int]$b.w; h = [int]$b.h; fresh = $true } }
+                elseif ($b.resize) { Start-Resize ([string]$b.resize) $b.x $b.y }
+                elseif ($b.open) { $script:pip = @{ w = [int]$b.w; h = [int]$b.h; fresh = $true; lock = $b.lock } }
                 else { $script:pip = $null }
+                return '{"ok":true}'
             }
-            return '{"ok":true}'
+            return '{"hover":' + ([string][bool](Test-OverPip)).ToLower() + ',"locked":' + ([string][bool]$script:cfg.v_clickthrough).ToLower() + '}'
         }
         '/ovprograms' {
             $items = '[]'; try { $items = [IO.File]::ReadAllText($script:ProgFile, [Text.Encoding]::UTF8).TrimStart([char]0xFEFF) } catch {}
@@ -585,40 +680,130 @@ function Step-Http {  # called every tick: answer whatever came in (each request
     }
 }
 
-# ---- 영상 오버레이 (user request 2026-11-28): the player's 작은 창 (PiP) — and any other browser PiP window ----
+# ---- 영상 오버레이 (user request 2026-11-28): the player's PiP window (2026-12-02: only it, while it is open) ----
 # Whale's PiP has no opacity / click-through and a page can't set them: this program sets them (v_opacity · v_clickthrough —
-# ⚙ 설정 › 영상 오버레이, Ctrl+Alt+P) on the browsers' PiP windows, on / off apart from the lyrics (v_enabled). The player's
-# PiP page tells its inside size (POST /pip): the part of its window above that is the browser's bar → cut off (user request),
-# and the page asks to be moved (POST /pip drag) when the video is dragged — the bar's job.
+# ⚙ 설정 › 영상 오버레이, Ctrl+Alt+P) on the browsers' PiP windows, on while the player says its PiP is open (POST /pip), only on that window. The player's
+# PiP page tells its inside size (POST /pip): the part of its window above that is the browser's bar → hidden (user request):
+# the PiP window itself see-through, a copy of it below the bar shown under it ([PipWin]::Copy — the opacity is the copy's),
+# and the page asks to be moved (POST /pip drag) when the video is dragged.
 $script:pip = $null      # the player's PiP page: @{ w; h; fresh } · $null = none open
-$script:pipBar = @{}     # window → the cut bar's height (px)
+$script:pipBar = @{}     # window → the hidden bar's height (px, below the client top)
+$script:copyFor = $null  # the PiP window the copy shows
 $script:drag = $null     # while dragging: @{ h; wx; wy; cx; cy }
 function Step-Pip {
     [PipWin]::Forget()
     foreach ($k in @($script:pipBar.Keys)) { if (-not [PipWin]::IsWindow($k)) { $script:pipBar.Remove($k) } }
     $found = @([PipWin]::Find())
-    $on = [bool]$script:cfg.v_enabled
-    # the window holding the player's page (its title is the player's — '… 음원 플레이어' — tried first): its width / the page's
-    # = the scale (screen × page zoom), its height − the page's × that = the bar (user report 2026-11-28: sizes compared
-    # as they were missed it at 175%)
+    # on = the player's PiP is open (user request 2026-12-02: "PiP 켜는 게 곧 영상 오버레이 켜기" — no switch of its own), and only
+    # on that window: another browser PiP (a YouTube video's own) is left as the browser made it
+    $on = $null -ne $script:pip
+    # the window holding the player's page (its title is the player's — '… 음원 플레이어' — tried first): its client width / the
+    # page's = the scale (screen × page zoom), its client height − the page's × that = the bar (user report 2026-11-28: sizes
+    # compared as they were missed it at 175%)
     if ($on -and $script:pip -and $script:pip.fresh -and $script:pip.w -gt 0) {
         $order = @($found | Sort-Object { -not ([PipWin]::Title($_) -like '*음원 플레이어*') })
         foreach ($h in $order) {
-            $s = [PipWin]::Size($h); $k = $s[2] / $script:pip.w; $bar = $s[3] - [int][Math]::Round($script:pip.h * $k)
-            if ($k -ge 0.5 -and $k -le 5 -and $bar -ge 8 -and $bar -le 160) { $script:pipBar[$h] = $bar; $script:pip.fresh = $false; break }
+            $c = [PipWin]::Client($h); $k = $c[2] / $script:pip.w; $bar = $c[3] - [int][Math]::Round($script:pip.h * $k)
+            if ($k -ge 0.5 -and $k -le 5 -and $bar -ge 0 -and $bar -le 200) { $script:pipBar.Clear(); $script:pipBar[$h] = $bar; $script:pip.fresh = $false; break }
         }
     }
-    $a = [int][Math]::Round([Math]::Max(10, [Math]::Min(100, [double]$script:cfg.v_opacity)) * 2.55)
+    $copy = $null
     foreach ($h in $found) {
-        if ($on) { [PipWin]::Look($h, $a, [bool]$script:cfg.v_clickthrough) } else { [PipWin]::Look($h, 255, $false) }
-        [PipWin]::Crop($h, $(if ($on -and $script:pipBar.ContainsKey($h)) { [int]$script:pipBar[$h] } else { 0 }))
+        $ours = $on -and $script:pipBar.ContainsKey($h)
+        if ($ours) { [PipWin]::Look($h, 1, (Get-Through $h)); [PipWin]::Sizable($h, $false); $copy = $h } else { [PipWin]::Look($h, 255, $false); [PipWin]::Sizable($h, $true) }
+        [PipWin]::Crop($h, 0)   # a region of an older version
     }
+    $script:copyFor = $copy
+    if ($copy) { Step-Copy; $script:copyTimer.Start() } else { [PipWin]::CopyOff(); $script:copyTimer.Stop() }
 }
+# the copy follows the PiP window (moved by its bar, resized) — every 30 ms while one is shown
+function Step-Copy {
+    $h = $script:copyFor
+    if (-not $h -or -not [PipWin]::IsWindow($h)) { [PipWin]::CopyOff(); return }
+    $a = [int][Math]::Round([Math]::Max(10, [Math]::Min(100, [double]$script:cfg.v_opacity)) * 2.55)
+    [PipWin]::Fit($h, [int]$script:pipBar[$h], 16 / 9)
+    [PipWin]::Copy($h, [int]$script:pipBar[$h], [byte]$a)
+    [PipWin]::Look($h, 1, (Get-Through $h))
+    Watch-Edge
+}
+# 크기 조절 시작 (user report 2026-12-02: "사이즈 조절이 되고 안 되는 게 랜덤" — the page's 7 px zones were easy to miss, and
+# its message came late after a quick press): this watches the button itself every 30 ms — a press over the PiP window
+# within a band of its picture's edge (10 page px inside or outside, outside = the window's invisible border) starts the
+# 16:9 resize at once. Not while locked, dragged or already resizing.
+$script:wasDown = $false
+function Watch-Edge {
+    $down = [PipWin]::LeftDown(); $was = $script:wasDown; $script:wasDown = $down
+    if (-not $down -or $was -or $script:rsz -or $script:drag -or $script:cfg.v_clickthrough) { return }
+    $h = $script:copyFor; $b = Get-PipBox
+    if (-not $b -or -not [PipWin]::Under($h)) { return }
+    $m = [PipWin]::Cursor(); $band = [Math]::Max(8, [int][Math]::Round(10 * $b.k))
+    $x = $m[0] - $b.x; $y = $m[1] - $b.y
+    if ($x -lt -$band -or $y -lt -$band -or $x -gt $b.w + $band -or $y -gt $b.h + $band) { return }
+    $e = ''
+    if ($y -lt $band) { $e += 't' } elseif ($y -gt $b.h - $band) { $e += 'b' }
+    if ($x -lt $band) { $e += 'l' } elseif ($x -gt $b.w - $band) { $e += 'r' }
+    if ($e) { Start-Resize $e $null $null }
+}
+# 잠금 (user request 2026-12-02: "잠금 상태에서도 마우스 올리면 잠금 버튼은 보이게 — 다시 해제할 수 있도록"): while locked the
+# window lets every click through, except over the page's lock button (it tells where — POST /pip lock), so that one
+# button can be clicked; the page learns the mouse is over the window from GET /pip (hover) and shows the button then.
+function Get-PipBox {   # → x, y of the page's top-left on screen and its scale (real px per page px), or $null
+    $h = $script:copyFor
+    if (-not $h -or -not $script:pip -or [int]$script:pip.w -le 0 -or -not [PipWin]::IsWindow($h)) { return $null }
+    $c = [PipWin]::Client($h)
+    $bar = [int]$script:pipBar[$h]
+    @{ x = $c[0]; y = $c[1] + $bar; k = $c[2] / [double]$script:pip.w; w = $c[2]; h = $c[3] - $bar }
+}
+function Test-OverPip {
+    $b = Get-PipBox; if (-not $b) { return $false }
+    $m = [PipWin]::Cursor()
+    $m[0] -ge $b.x -and $m[0] -lt $b.x + $b.w -and $m[1] -ge $b.y -and $m[1] -lt $b.y + $b.h
+}
+function Get-Through($h) {
+    if (-not $script:cfg.v_clickthrough) { return $false }
+    $b = Get-PipBox; $l = $script:pip.lock
+    if (-not $b -or -not $l) { return $true }
+    $m = [PipWin]::Cursor(); $pad = 4
+    $over = $m[0] -ge $b.x + [double]$l.x * $b.k - $pad -and $m[0] -le $b.x + ([double]$l.x + [double]$l.w) * $b.k + $pad -and
+            $m[1] -ge $b.y + [double]$l.y * $b.k - $pad -and $m[1] -le $b.y + ([double]$l.y + [double]$l.h) * $b.k + $pad
+    -not $over
+}
+# 크기 조절 (user request 2026-12-02: "비율 늘리고 줄일 때 비율 고정으로"): the browser's own resize can't be held to a shape
+# from outside, so the page's edges and corners ask for it (POST /pip resize) and this sizes the window at 16:9 while the
+# button is down — the opposite side / corner stays put
+function Start-Resize($edge, $x, $y) {
+    $h = $script:copyFor
+    if (-not $h -or -not [PipWin]::LeftDown()) { return }
+    $s = [PipWin]::Size($h); $c = [PipWin]::Client($h); $m = [PipWin]::Cursor()
+    $near = $null -ne $x -and [Math]::Abs([double]$x - $m[0]) -lt 300 -and [Math]::Abs([double]$y - $m[1]) -lt 300
+    $script:rsz = @{ h = $h; e = $edge; x = $s[0]; y = $s[1]; w = $s[2]; ht = $s[3]; cw = $c[2]; ch = $c[3]; bar = [int]$script:pipBar[$h]
+        cx = $(if ($near) { [int]$x } else { $m[0] }); cy = $(if ($near) { [int]$y } else { $m[1] }) }
+    $script:rszTimer.Start()
+}
+$script:rsz = $null
+$script:rszTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:rszTimer.Interval = [TimeSpan]::FromMilliseconds(15)
+$script:rszTimer.Add_Tick({
+    $d = $script:rsz
+    if (-not $d -or -not [PipWin]::LeftDown() -or -not [PipWin]::IsWindow($d.h)) { $script:rsz = $null; $script:rszTimer.Stop(); return }
+    $m = [PipWin]::Cursor(); $dx = $m[0] - $d.cx; $dy = $m[1] - $d.cy; $e = $d.e
+    $cw = $d.cw
+    if ($e -match 'r') { $cw = $d.cw + $dx } elseif ($e -match 'l') { $cw = $d.cw - $dx }
+    elseif ($e -match 'b') { $cw = $d.cw + $dy * 16 / 9 } elseif ($e -match 't') { $cw = $d.cw - $dy * 16 / 9 }
+    $cw = [int][Math]::Max(320, $cw)
+    $nw = $cw + $d.w - $d.cw; $nh = $d.bar + [int][Math]::Round($cw * 9 / 16) + $d.ht - $d.ch
+    $nx = $(if ($e -match 'l') { $d.x + $d.w - $nw } else { $d.x }); $ny = $(if ($e -match 't') { $d.y + $d.ht - $nh } else { $d.y })
+    [PipWin]::Place($d.h, $nx, $ny, $nw, $nh)
+    Step-Copy
+})
+$script:copyTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:copyTimer.Interval = [TimeSpan]::FromMilliseconds(30)
+$script:copyTimer.Add_Tick({ Step-Copy })
 # drag: the window follows the mouse until the button is let go. From where the press was (the page's screen point) —
 # the request comes a moment later; a point far off (a monitor at another scale) → the mouse now
 function Start-Drag($x, $y) {
     $h = @($script:pipBar.Keys | Where-Object { [PipWin]::IsWindow($_) }) | Select-Object -First 1
-    if (-not $h -or -not $script:cfg.v_enabled -or -not [PipWin]::LeftDown()) { return }
+    if (-not $h -or -not $script:pip -or -not [PipWin]::LeftDown()) { return }
     $s = [PipWin]::Size($h); $c = [PipWin]::Cursor()
     $near = $null -ne $x -and [Math]::Abs([double]$x - $c[0]) -lt 300 -and [Math]::Abs([double]$y - $c[1]) -lt 300
     $script:drag = @{ h = $h; wx = $s[0]; wy = $s[1]; cx = $(if ($near) { [int]$x } else { $c[0] }); cy = $(if ($near) { [int]$y } else { $c[1] }) }

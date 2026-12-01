@@ -142,7 +142,16 @@ class BridgePlayer {
     this.cmd("load", {[ref.kind]: ref.id, start, play});
   }
   canLoad(kind) { return this.ref.kind === kind && this.ver >= ({nico: 3, yt: 2}[kind] || Infinity); }  // other kinds: a new frame per song
-  cmd(cmd, v) { try { this.frame.contentWindow.postMessage({cmd, v}, "*"); } catch (e) {} }
+  // The bridge page takes commands from its parent window only: inside the PiP window that is the PiP window, so they go
+  // out through its own sender (pipOpen __send) — sent from here they were all dropped (user report 2026-12-02: no
+  // sound, play / pause / seek did nothing)
+  cmd(cmd, v) {
+    try {
+      const w = this.frame.ownerDocument.defaultView;
+      if (w !== window && w && w.__send) w.__send(this.frame, {cmd, v});
+      else this.frame.contentWindow.postMessage({cmd, v}, "*");
+    } catch (e) {}
+  }
   time() { return this.state === "playing" ? this.t + (performance.now() - this.at) / 1000 * this.r : this.t; }  // 0.25초마다 받는 시간 사이를 메움
   rate(r) { if (r === this.r) return; this.t = this.time(); this.at = performance.now(); this.r = r; this.cmd("rate", r); }
   fx(o) { const k = JSON.stringify(o); if (k !== this.fxSent) { this.fxSent = k; this.cmd("fx", o); } }  // 키 변경 (player_ext_media.js)
@@ -908,12 +917,12 @@ function makePlayer(el) {
   // See-through / click-through / no top bar can't be set from a page: the PC overlay does it (영상 오버레이 — lyrics_overlay.ps1
   // Step-Pip, told the inside size here; dragging the video moves the window, the cut bar's job).
   const pipBtn = document.createElement("button");
-  pipBtn.type = "button"; pipBtn.className = "vfs vpip"; pipBtn.setAttribute("aria-label", "작은 창");
+  pipBtn.type = "button"; pipBtn.className = "vfs vpip"; pipBtn.setAttribute("aria-label", "PiP");
   pipBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor"/></svg>';
   pipBtn.hidden = !window.documentPictureInPicture;
   pipBtn.addEventListener("click", () => pipWin ? pipWin.close() : pipOpen());
   host.appendChild(pipBtn);
-  const pipTitle = () => { pipBtn.title = pipWin ? "작은 창 닫기 (원래 자리로)" : "작은 창으로 띄우기 (항상 위 · 다음 곡도 그대로)"; };
+  const pipTitle = () => { pipBtn.title = pipWin ? "PiP 닫기 (원래 자리로)" : "PiP로 띄우기 (항상 위 · 다음 곡도 그대로)"; };
   pipTitle();
   async function pipOpen() {
     if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
@@ -924,7 +933,7 @@ function makePlayer(el) {
       diag("pip", "refused", e && e.name);
       // a browser that has the call but can't open the window (the Claude app's browser pane: InvalidStateError) — say so
       // instead of a button that does nothing (user report 2026-11-28)
-      if (!e || e.name !== "NotAllowedError") uiAlert("이 브라우저에서는 작은 창을 띄울 수 없어요. 웨일 · 크롬 · 엣지에서 써 주세요.");
+      if (!e || e.name !== "NotAllowedError") uiAlert("이 브라우저에서는 PiP를 띄울 수 없어요. 웨일 · 크롬 · 엣지에서 써 주세요.");
       return;
     }
     const d = w.document;
@@ -947,15 +956,27 @@ function makePlayer(el) {
     d.body.style.cssText = "margin:0;background:#000;overflow:hidden";
     // the bridge pages tell their parent — now this window: handed on to the player's own listeners here
     w.addEventListener("message", e => dispatchEvent(new MessageEvent("message", {data: e.data, origin: e.origin, source: e.source})));
+    // …and take commands only from it: a sender that runs in this window (BridgePlayer.cmd)
+    const snd = d.createElement("script");
+    snd.textContent = "window.__send = (f, m) => f.contentWindow.postMessage(m, '*');";
+    d.head.appendChild(snd);
     // its inside size (page px) → the PC overlay finds the window and cuts the bar above it (again after a resize). The
     // overlay takes the scale from the window's width — screen scale × page zoom (user report 2026-11-28: the bar stayed at 175%)
+    // Told again every 2 s while open (user report 2026-12-02: the bar stayed — one message at opening was lost when this
+    // browser hadn't talked to the overlay yet, or the overlay started later); opening PiP turns the talking on
     let rt = 0;
-    const tell = () => post("/api/pip", {open: true, w: w.innerWidth, h: w.innerHeight}).catch(() => {});
+    LOCAL.ovEnable();
+    // every PiP starts see-through off and clickable (user report 2026-12-02: 클릭 통과 kept from before → the '한 번 눌러
+    // 주세요' cover could not be clicked) — what is changed in ⚙ / Ctrl+Alt+P holds until this window closes
+    post("/api/ovset", {v_opacity: 100, v_clickthrough: false}).catch(() => {});
+    let ctl = null;  // pipUi: the lock button's place, told with the size (the overlay lets clicks through but there)
+    const tell = () => post("/api/pip", {open: true, w: w.innerWidth, h: w.innerHeight, lock: ctl && ctl.lockRect()}).catch(() => {});
     w.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(tell, 200); });
     setTimeout(tell, 300);
+    const again = setInterval(tell, 2000);
     w.addEventListener("pagehide", () => {
       if (pipWin !== w) return;
-      clearTimeout(rt); post("/api/pip", {open: false}).catch(() => {});
+      clearTimeout(rt); clearInterval(again); post("/api/pip", {open: false}).catch(() => {});
       pipWin = null; document.body.appendChild(host); pipMoved();
     });
     // The PiP window is a page of its own the user hasn't clicked yet — the browser won't let its videos play with sound
@@ -966,8 +987,127 @@ function makePlayer(el) {
     go.style.cssText = "position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);"
       + "color:#fff;font:700 18px/1.4 'Malgun Gothic',sans-serif;text-align:center;cursor:pointer";
     go.textContent = was ? "▶ 한 번 눌러 주세요 (이어서 재생)" : "▶ 한 번 눌러 주세요 (이 창에서 재생하려면)";
+    // user request 2026-12-02: a hint under it — PiP starts with the player's own 💬 setting
+    if (audio.comments) go.insertAdjacentHTML("beforeend", '<div style="margin-top:6px;font-size:13px;font-weight:400;opacity:.85">성능을 위해 니코니코 댓글은 끄는 걸 권장해요 (위 댓글 단추)</div>');
+    go.style.flexDirection = "column";
     go.addEventListener("click", () => { go.remove(); if (was) audio.play(); });
-    pipWin = w; d.body.appendChild(host); d.body.appendChild(go); pipMoved();
+    pipWin = w; d.body.appendChild(host); ctl = pipUi(d, w, tell); d.body.appendChild(go); pipMoved();
+  }
+  /* PiP controls (user request 2026-12-02: "웨일 PiP처럼 마우스 올렸을 때 화면 UI — 상단에 투명도 조절 슬라이드랑 잠금 버튼도"):
+     shown while the mouse moves over the window, gone 2.5 s after. In this page, so the overlay's copy shows them too.
+     Clicks on the video itself stay the shield's (play / pause · double click ±10 s · drag). 투명도 = the copy's opacity
+     (overlay v_opacity), 잠금 = click-through (v_clickthrough). While locked the window takes no mouse, so the overlay
+     says whether the mouse is over it (GET /pip, every 250 ms) and lets the clicks in only over the lock button: then just
+     that button shows, closed lock = locked (click: unlock), open lock = not (click: lock) — user request 2026-12-02.
+     Edges and corners resize at 16:9 through the overlay (POST /pip resize — the browser's own resize keeps no shape). */
+  function pipUi(d, w, tell) {
+    const ic = {
+      play: '<path d="M8 5v14l11-7z" fill="currentColor"/>', pause: '<path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/>',
+      back: '<path d="M11 6 5 12l6 6M19 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>',
+      fwd: '<path d="m13 6 6 6-6 6M5 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>',
+      vol: '<path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2"/>',
+      mute: '<path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="m16 9 6 6M22 9l-6 6" stroke="currentColor" stroke-width="2"/>',
+      lock: '<rect x="5" y="11" width="14" height="9" rx="2" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.2"/>',
+      unlock: '<rect x="5" y="11" width="14" height="9" rx="2" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7" fill="none" stroke="currentColor" stroke-width="2.2"/>',
+      cmt: '<path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 9h8M8 12h5" stroke="currentColor" stroke-width="2"/>',
+      cmtOff: '<path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M3 3l18 18" stroke="currentColor" stroke-width="2.2"/>',
+      back2: '<rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M14 9H9v5M9 9l7 7" fill="none" stroke="currentColor" stroke-width="2"/>',
+    };
+    const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ic[k]}</svg>`;
+    const st = d.createElement("style");
+    st.textContent = "#streamHost[data-pip] .vpip{display:none}"
+      + ".pui{position:fixed;inset:0;z-index:50;pointer-events:none;opacity:0;transition:opacity .2s;font:13px/1.2 'Malgun Gothic',sans-serif;color:#fff}"
+      + ".pui.on{opacity:1}.pui.on button,.pui.on input{pointer-events:auto}"
+      + ".pui::before,.pui::after{content:'';position:absolute;left:0;right:0;height:72px;pointer-events:none}"
+      + ".pui::before{top:0;background:linear-gradient(rgba(0,0,0,.55),transparent)}.pui::after{bottom:0;background:linear-gradient(transparent,rgba(0,0,0,.6))}"
+      + ".pui button{border:0;background:none;color:#fff;cursor:pointer;padding:6px;border-radius:50%}.pui button:hover{background:rgba(255,255,255,.18)}"
+      + ".pui svg{width:22px;height:22px;display:block;filter:drop-shadow(0 0 2px rgba(0,0,0,.6))}"  // seen on a bright picture too
+      + ".pui .pq-top,.pui .pq-bot{position:absolute;left:12px;right:12px;display:flex;align-items:center;gap:8px;z-index:1}.pui .pq-top{top:8px}.pui .pq-bot{bottom:8px}"
+      + ".pui .pq-top .pq-gap,.pui .pq-bot .pq-gap{flex:1}.pui .pq-op{width:110px;accent-color:#fff}.pui .pq-seek{position:absolute;left:12px;right:12px;bottom:44px;z-index:1;width:auto;accent-color:#2f6bff}"
+      + ".pui .pq-mid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:22px;z-index:1}"
+      + ".pui .pq-mid .pq-pp{width:64px;height:64px;padding:14px;background:rgba(0,0,0,.45)}.pui .pq-mid .pq-pp svg{width:36px;height:36px}"
+      + ".pui .pq-note{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:10px 16px;border-radius:10px;background:rgba(0,0,0,.75);font-weight:700;white-space:nowrap;z-index:2}"
+      + ".pui.locked::before,.pui.locked::after,.pui.locked>:not(.pq-top):not(.pq-note),.pui.locked .pq-top>:not(.pq-lk){visibility:hidden}"
+      + ".pui.locked .pq-lk:hover{background:none}"
+      // edges by data-e, not class names: the player's sheets are copied in and its '.b' (song tag chip — gray, round ends)
+      // drew the bottom edge as a gray bar (user report 2026-12-02)
+      + ".pz{position:fixed;z-index:60;background:none}.pz[data-e=t],.pz[data-e=b]{left:10px;right:10px;height:10px;cursor:ns-resize}"
+      + ".pz[data-e=t]{top:0}.pz[data-e=b]{bottom:0}.pz[data-e=l],.pz[data-e=r]{top:10px;bottom:10px;width:10px;cursor:ew-resize}"
+      + ".pz[data-e=l]{left:0}.pz[data-e=r]{right:0}.pz[data-e=tl],.pz[data-e=tr],.pz[data-e=bl],.pz[data-e=br]{width:10px;height:10px}"
+      + ".pz[data-e=tl]{left:0;top:0;cursor:nwse-resize}.pz[data-e=br]{right:0;bottom:0;cursor:nwse-resize}"
+      + ".pz[data-e=tr]{right:0;top:0;cursor:nesw-resize}.pz[data-e=bl]{left:0;bottom:0;cursor:nesw-resize}";
+    d.head.appendChild(st);
+    const ui = d.createElement("div");
+    ui.className = "pui";
+    ui.innerHTML = `<div class="pq-top"><span>투명도</span><input class="pq-op" type="range" min="10" max="100" step="5" value="100"><b class="pq-opv">100%</b>`
+      + `<span class="pq-gap"></span><button class="pq-cm"></button><button class="pq-bk" title="원래 자리로 (PiP 닫기)">${svg("back2")}</button><button class="pq-lk"></button></div>`
+      + `<div class="pq-mid"><button class="pq-b10" title="10초 뒤로">${svg("back")}</button><button class="pq-pp" title="재생 / 일시정지"></button><button class="pq-f10" title="10초 앞으로">${svg("fwd")}</button></div>`
+      + `<input class="pq-seek" type="range" min="0" max="1000" value="0">`
+      + `<div class="pq-bot"><span class="pq-tm">0:00 / 0:00</span><span class="pq-gap"></span><button class="pq-vl" title="소리 끄기 / 켜기"></button></div>`;
+    d.body.appendChild(ui);
+    // edges: the resize cursor, and a press there is not a drag of the video — the overlay sees the press itself and
+    // resizes at 16:9 (a message from here came too late after a quick press — user report 2026-12-02)
+    for (const e of ["t", "b", "l", "r", "tl", "tr", "bl", "br"]) {
+      const z = d.createElement("div");
+      z.className = "pz"; z.dataset.e = e;
+      z.addEventListener("pointerdown", ev => { ev.preventDefault(); ev.stopPropagation(); });
+      d.body.appendChild(z);
+    }
+    const $u = s => ui.querySelector(s), fmt = t => isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}` : "0:00";
+    let hideT = 0, seeking = false, lastVol = audio.volume || 1, opT = 0, locked = false;
+    const lockDraw = () => {
+      ui.classList.toggle("locked", locked);
+      $u(".pq-lk").innerHTML = svg(locked ? "lock" : "unlock");
+      $u(".pq-lk").title = locked ? "잠금 풀기 (다시 누를 수 있게)" : "잠그기 — 클릭이 뒤 창으로 지나가요";
+    };
+    lockDraw();
+    const draw = () => {
+      $u(".pq-pp").innerHTML = svg(audio.paused ? "play" : "pause");
+      $u(".pq-vl").innerHTML = svg(audio.volume > 0 ? "vol" : "mute");
+      // 💬 Niconico comments (user request 2026-12-02) — the player's own setting, Niconico songs only
+      const cm = $u(".pq-cm");
+      cm.hidden = audio.kind !== "nico";
+      cm.innerHTML = svg(audio.comments ? "cmt" : "cmtOff"); cm.title = audio.comments ? "니코니코 댓글 끄기" : "니코니코 댓글 켜기";
+      const t = audio.currentTime || 0, dur = audio.duration;
+      $u(".pq-tm").textContent = `${fmt(t)} / ${fmt(dur)}`;
+      if (!seeking) $u(".pq-seek").value = isFinite(dur) && dur > 0 ? Math.round(t / dur * 1000) : 0;
+    };
+    const show = () => { ui.classList.add("on"); draw(); clearTimeout(hideT); hideT = setTimeout(() => ui.classList.remove("on"), 2500); };
+    const tick = setInterval(() => { if (ui.classList.contains("on")) draw(); }, 250);
+    // locked or not (also changed by Ctrl+Alt+P) and, while locked, the mouse over the window — from the overlay
+    let asking = false;
+    const ask = setInterval(() => {
+      if (asking) return;
+      asking = true;
+      api("/api/pip").then(r => {
+        if (!!r.locked !== locked) { locked = !!r.locked; lockDraw(); }
+        if (locked) ui.classList.toggle("on", !!r.hover);
+      }).catch(() => {}).finally(() => { asking = false; });
+    }, 250);
+    w.addEventListener("pagehide", () => { clearInterval(tick); clearInterval(ask); });
+    d.addEventListener("mousemove", show);
+    d.documentElement.addEventListener("mouseleave", () => { clearTimeout(hideT); ui.classList.remove("on"); });
+    $u(".pq-pp").onclick = () => { P.toggle(); setTimeout(draw, 50); show(); };
+    $u(".pq-b10").onclick = () => { jump(-10); show(); };
+    $u(".pq-f10").onclick = () => { jump(10); show(); };
+    const seek = $u(".pq-seek");
+    seek.oninput = () => { seeking = true; const dur = audio.duration; if (isFinite(dur)) $u(".pq-tm").textContent = `${fmt(seek.value / 1000 * dur)} / ${fmt(dur)}`; show(); };
+    seek.onchange = () => { const dur = audio.duration; if (isFinite(dur)) audio.currentTime = seek.value / 1000 * dur; seeking = false; show(); };
+    $u(".pq-vl").onclick = () => { if (audio.volume > 0) { lastVol = audio.volume; audio.volume = 0; } else audio.volume = lastVol || 1; draw(); show(); };
+    const op = $u(".pq-op");
+    op.oninput = () => {
+      $u(".pq-opv").textContent = op.value + "%"; show();
+      clearTimeout(opT); opT = setTimeout(() => post("/api/ovset", {v_opacity: +op.value}).catch(() => {}), 120);
+    };
+    $u(".pq-lk").onclick = () => {
+      locked = !locked; lockDraw();
+      post("/api/ovset", {v_clickthrough: locked}).catch(() => {});
+      if (!locked) show();  // locked: no message over the video (user 2026-12-02) — the lock shows while the mouse is over it
+    };
+    $u(".pq-bk").onclick = () => w.close();
+    $u(".pq-cm").onclick = () => { audio.comments = !audio.comments; document.getElementById("btnCmt")?.classList.toggle("on", audio.comments); draw(); show(); };
+    w.addEventListener("resize", () => setTimeout(tell, 50));
+    return {lockRect() { const b = $u(".pq-lk").getBoundingClientRect(); return {x: Math.round(b.left), y: Math.round(b.pq-top), w: Math.round(b.width), h: Math.round(b.height)}; }};
   }
   function pipMoved() {
     host.toggleAttribute("data-pip", !!pipWin); pipTitle();
