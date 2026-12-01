@@ -204,6 +204,9 @@ button.onoff.on .lb.on{color:var(--ok)}
 #streamHost .vfs[hidden]{display:none}
 #streamHost:hover .vfs,#streamHost[data-act] .vfs,#streamHost[data-fs] .vfs{opacity:1}  /* setHost replaces the class */
 #streamHost .vfs svg{width:100%;height:100%;display:block}
+#streamHost .vpip{right:52px}  /* 작은 창 (PiP) — left of 전체화면 */
+#streamHost[data-pip] .vfs:not(.vpip){display:none}  /* no full screen inside the PiP window */
+#streamHost[data-pip] .vpip{right:8px}
 #streamHost .vjump{position:absolute;top:50%;z-index:3;transform:translateY(-50%);padding:10px 16px;border-radius:24px;background:rgba(0,0,0,.6);color:#fff;font-weight:700;pointer-events:none;animation:vjump .6s ease-out forwards}
 #streamHost .vjump.l{left:12%}
 #streamHost .vjump.r{right:12%}

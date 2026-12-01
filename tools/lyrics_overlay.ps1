@@ -13,6 +13,7 @@
 #       설정 창이 열려 있는 동안은 붙일 프로그램과 상관없이 보이고 끌어 옮길 수 있음 (닫으면 원래대로)
 # 알림 영역 아이콘(우클릭): 클릭 통과 · 종료
 # 발음·번역 줄은 플레이어의 '발음'·'번역' 체크를 그대로 따름. 플레이어가 15초 넘게 소식이 없으면(닫힘) 가사를 숨김
+# 영상 오버레이 (2026-11-28): 브라우저의 작은 창(PiP)에 불투명도 · 클릭 통과 · 위 막대 없애기 — 가사와 따로 켜고 끔 (⚙ › 영상 오버레이)
 
 param(
     [Parameter(Position = 0)][string]$Url = '',   # 'musicoverlay:start' 링크로 켰을 때 (bat 처럼 보이기)
@@ -24,7 +25,92 @@ param(
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing
 Add-Type @'
-using System; using System.Runtime.InteropServices;
+using System; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices; using System.Text;
+// 영상 오버레이 (user request 2026-11-28): the browsers' PiP windows — see-through, click-through, the top bar cut off, moved
+// by dragging the video. Window sizes in real pixels (this thread per-monitor aware while it looks), like the PiP page's
+public class PipWin {
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int idx);
+    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int idx, int val);
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+    [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr h, out uint key, out byte alpha, out uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    public struct RECT { public int L, T, R, B; }
+    public struct POINT { public int X, Y; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern int GetWindowRgnBox(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern int SetWindowRgn(IntPtr h, IntPtr rgn, bool redraw);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+    const int EX = -20, TOPMOST = 0x8, TRANSPARENT = 0x20, LAYERED = 0x80000;
+    static IntPtr Pm() { try { return SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch { return IntPtr.Zero; } }  // per-monitor v2
+    static void Back(IntPtr old) { if (old != IntPtr.Zero) try { SetThreadDpiAwarenessContext(old); } catch { } }
+
+    static readonly string[] Browsers = { "whale", "chrome", "msedge" };
+    static readonly Dictionary<uint, bool> PidOk = new Dictionary<uint, bool>();
+    // PiP windows: the browsers' visible top-level windows that stay on top (a normal browser window never does)
+    public static List<IntPtr> Find() {
+        var r = new List<IntPtr>();
+        EnumWindows((h, l) => {
+            if (!IsWindowVisible(h) || IsIconic(h) || (GetWindowLong(h, EX) & TOPMOST) == 0) return true;
+            var c = new StringBuilder(64); GetClassName(h, c, 64);
+            if (c.ToString() != "Chrome_WidgetWin_1") return true;
+            uint pid; GetWindowThreadProcessId(h, out pid);
+            bool ok;
+            if (!PidOk.TryGetValue(pid, out ok)) {
+                try { ok = Array.IndexOf(Browsers, Process.GetProcessById((int)pid).ProcessName.ToLowerInvariant()) >= 0; } catch { ok = false; }
+                PidOk[pid] = ok;
+            }
+            if (ok) r.Add(h);
+            return true;
+        }, IntPtr.Zero);
+        return r;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    public static string Title(IntPtr h) { var s = new StringBuilder(256); GetWindowText(h, s, 256); return s.ToString(); }
+    public static int[] Size(IntPtr h) { var o = Pm(); try { RECT r; GetWindowRect(h, out r); return new[] { r.L, r.T, r.R - r.L, r.B - r.T }; } finally { Back(o); } }
+
+    static readonly Dictionary<IntPtr, int> Orig = new Dictionary<IntPtr, int>();
+    // opacity 255 and no click-through = the window's own style back. Checked against what it has every time (the browser
+    // may set its style again), written only when it differs
+    public static void Look(IntPtr h, int alpha, bool through) {
+        int cur = GetWindowLong(h, EX);
+        if (!Orig.ContainsKey(h)) Orig[h] = cur;
+        int o = Orig[h];
+        bool plain = alpha >= 255 && !through;
+        int want = plain ? o : (o | LAYERED | TRANSPARENT) & ~(through ? 0 : TRANSPARENT);
+        if (cur != want) SetWindowLong(h, EX, want);
+        if ((want & LAYERED) == 0) return;
+        byte a = (byte)(plain ? 255 : Math.Max(25, Math.Min(255, alpha)));
+        uint k, fl; byte ca;
+        if (cur != want || !GetLayeredWindowAttributes(h, out k, out ca, out fl) || ca != a || (fl & 2) == 0)
+            SetLayeredWindowAttributes(h, 0, a, 2);  // LWA_ALPHA
+    }
+    // the top `top` pixels cut off (the browser's bar) · 0 = whole again
+    public static void Crop(IntPtr h, int top) {
+        var o = Pm();
+        try {
+            RECT r, b; GetWindowRect(h, out r);
+            int w = r.R - r.L, hh = r.B - r.T, k = GetWindowRgnBox(h, out b);  // 0 = no region
+            if (top <= 0) { if (k != 0) SetWindowRgn(h, IntPtr.Zero, true); return; }
+            if (k == 0 || b.L != 0 || b.T != top || b.R != w || b.B != hh) SetWindowRgn(h, CreateRectRgn(0, top, w, hh), true);
+        } finally { Back(o); }
+    }
+    public static void Forget() { foreach (var h in new List<IntPtr>(Orig.Keys)) if (!IsWindow(h)) Orig.Remove(h); }
+    public static void RestoreAll() { foreach (var h in new List<IntPtr>(Orig.Keys)) if (IsWindow(h)) { Look(h, 255, false); Crop(h, 0); } }
+    public static int[] Cursor() { var o = Pm(); try { POINT p; GetCursorPos(out p); return new[] { p.X, p.Y }; } finally { Back(o); } }
+    public static bool LeftDown() { return (GetAsyncKeyState(1) & 0x8000) != 0; }
+    public static void MoveTo(IntPtr h, int x, int y) { var o = Pm(); try { SetWindowPos(h, IntPtr.Zero, x, y, 0, 0, 0x1 | 0x4 | 0x10); } finally { Back(o); } }
+}
 public class OvWin {
     [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int idx);
     [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int idx, int val);
@@ -41,7 +127,7 @@ $WS_EX_TRANSPARENT = 0x20; $WS_EX_TOOLWINDOW = 0x80; $WS_EX_LAYERED = 0x80000; $
 
 # 오버레이 버전 (user request 2026-11-19): the player compares it (/ovprograms ver) with this file in its own tools/ folder
 # and asks for the new zip when the running one is older — bump it with every change of this file
-$OV_VER = 9   # 3: a newer bat replaces a running older overlay by itself · 4: parts (names, side by side) · 5: no terminal window (conhost --headless) · 6: negative x kept (no jump back to the middle) · width grows both sides · 7: place = centre, fitted to its monitor (4K · wide · dual) · 가로 폭 in % of the monitor · 정렬 · /frame (구역 표시) · 8: updates itself from music_front main (start · hourly) · 9: owner — only the page that turned it on is shown
+$OV_VER = 11   # 3: a newer bat replaces a running older overlay by itself · 4: parts (names, side by side) · 5: no terminal window (conhost --headless) · 6: negative x kept (no jump back to the middle) · width grows both sides · 7: place = centre, fitted to its monitor (4K · wide · dual) · 가로 폭 in % of the monitor · 정렬 · /frame (구역 표시) · 8: updates itself from music_front main (start · hourly) · 9: owner — only the page that turned it on is shown · 10: 영상 오버레이 (the PiP window: opacity · click-through · bar cut · drag) · 11: the bar found from the page's size × the window's scale
 # data folder overlay\: next to tools\ in the player repo; next to this file elsewhere (가사 오버레이 켜기.bat puts it in
 # %USERPROFILE%\MusicPlayerOverlay — play_engine.js ovBat), so a new version of this file keeps the settings
 $script:Root = if ((Split-Path -Leaf $PSScriptRoot) -eq 'tools') { Split-Path -Parent $PSScriptRoot } else { $PSScriptRoot }
@@ -54,7 +140,7 @@ $EDIT_MS = 8000     # 설정 창이 3초마다 '열려 있음'을 알려 줌 →
 $UTF8 = New-Object Text.UTF8Encoding $false
 
 # ---- 설정 (⚙ 설정 창에서 바꿈 · 위치는 끌어 옮길 때 이 창이 씀) — 서버 web_api\lyrics_overlay_files.py 와 같은 기본값 ----
-$DEFAULTS = @{ x = -1; y = -1; cx = $null; width = 1100; width_pct = $null; align = 'center'; size = 22; info_size = 12; outline = 2; opacity = 100; clickthrough = $false; target = 'ffxiv_dx11'; info = $true; editing_at = 0; quit_at = 0; enabled = $true; font_bold_ja = $false; font_bold_etc = $false; font_ja = ''; font_etc = ''; owner = '' }
+$DEFAULTS = @{ x = -1; y = -1; cx = $null; width = 1100; width_pct = $null; align = 'center'; size = 22; info_size = 12; outline = 2; opacity = 100; clickthrough = $false; target = 'ffxiv_dx11'; info = $true; editing_at = 0; quit_at = 0; enabled = $true; font_bold_ja = $false; font_bold_etc = $false; font_ja = ''; font_etc = ''; owner = ''; v_enabled = $true; v_opacity = 100; v_clickthrough = $false }  # v_*: 영상 오버레이 (on from the first start — user request 2026-11-28)
 $script:cfg = $DEFAULTS.Clone()
 $script:cfgWrite = [datetime]::MinValue
 function Read-Json($path) { [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8).TrimStart([char]0xFEFF) | ConvertFrom-Json }
@@ -469,6 +555,15 @@ function Invoke-Http($r) {
             $script:fontCache.Remove($f); $script:cfgWrite = [datetime]::MinValue   # the tick redraws with it
             return '{"ok":true}'
         }
+        '/pip' {     # the player's 작은 창: {open, w, h} its inside size (real px) · {open: false} closed · {drag, x, y} move it
+            if ($post) {
+                $b = $r.body | ConvertFrom-Json
+                if ($b.drag) { Start-Drag $b.x $b.y }
+                elseif ($b.open) { $script:pip = @{ w = [int]$b.w; h = [int]$b.h; fresh = $true } }
+                else { $script:pip = $null }
+            }
+            return '{"ok":true}'
+        }
         '/ovprograms' {
             $items = '[]'; try { $items = [IO.File]::ReadAllText($script:ProgFile, [Text.Encoding]::UTF8).TrimStart([char]0xFEFF) } catch {}
             if (-not $items.Trim()) { $items = '[]' }
@@ -488,6 +583,60 @@ function Step-Http {  # called every tick: answer whatever came in (each request
             if ($r) { Send-Http $s (Invoke-Http $r) }
         } catch {} finally { $c.Close() }
     }
+}
+
+# ---- 영상 오버레이 (user request 2026-11-28): the player's 작은 창 (PiP) — and any other browser PiP window ----
+# Whale's PiP has no opacity / click-through and a page can't set them: this program sets them (v_opacity · v_clickthrough —
+# ⚙ 설정 › 영상 오버레이, Ctrl+Alt+P) on the browsers' PiP windows, on / off apart from the lyrics (v_enabled). The player's
+# PiP page tells its inside size (POST /pip): the part of its window above that is the browser's bar → cut off (user request),
+# and the page asks to be moved (POST /pip drag) when the video is dragged — the bar's job.
+$script:pip = $null      # the player's PiP page: @{ w; h; fresh } · $null = none open
+$script:pipBar = @{}     # window → the cut bar's height (px)
+$script:drag = $null     # while dragging: @{ h; wx; wy; cx; cy }
+function Step-Pip {
+    [PipWin]::Forget()
+    foreach ($k in @($script:pipBar.Keys)) { if (-not [PipWin]::IsWindow($k)) { $script:pipBar.Remove($k) } }
+    $found = @([PipWin]::Find())
+    $on = [bool]$script:cfg.v_enabled
+    # the window holding the player's page (its title is the player's — '… 음원 플레이어' — tried first): its width / the page's
+    # = the scale (screen × page zoom), its height − the page's × that = the bar (user report 2026-11-28: sizes compared
+    # as they were missed it at 175%)
+    if ($on -and $script:pip -and $script:pip.fresh -and $script:pip.w -gt 0) {
+        $order = @($found | Sort-Object { -not ([PipWin]::Title($_) -like '*음원 플레이어*') })
+        foreach ($h in $order) {
+            $s = [PipWin]::Size($h); $k = $s[2] / $script:pip.w; $bar = $s[3] - [int][Math]::Round($script:pip.h * $k)
+            if ($k -ge 0.5 -and $k -le 5 -and $bar -ge 8 -and $bar -le 160) { $script:pipBar[$h] = $bar; $script:pip.fresh = $false; break }
+        }
+    }
+    $a = [int][Math]::Round([Math]::Max(10, [Math]::Min(100, [double]$script:cfg.v_opacity)) * 2.55)
+    foreach ($h in $found) {
+        if ($on) { [PipWin]::Look($h, $a, [bool]$script:cfg.v_clickthrough) } else { [PipWin]::Look($h, 255, $false) }
+        [PipWin]::Crop($h, $(if ($on -and $script:pipBar.ContainsKey($h)) { [int]$script:pipBar[$h] } else { 0 }))
+    }
+}
+# drag: the window follows the mouse until the button is let go. From where the press was (the page's screen point) —
+# the request comes a moment later; a point far off (a monitor at another scale) → the mouse now
+function Start-Drag($x, $y) {
+    $h = @($script:pipBar.Keys | Where-Object { [PipWin]::IsWindow($_) }) | Select-Object -First 1
+    if (-not $h -or -not $script:cfg.v_enabled -or -not [PipWin]::LeftDown()) { return }
+    $s = [PipWin]::Size($h); $c = [PipWin]::Cursor()
+    $near = $null -ne $x -and [Math]::Abs([double]$x - $c[0]) -lt 300 -and [Math]::Abs([double]$y - $c[1]) -lt 300
+    $script:drag = @{ h = $h; wx = $s[0]; wy = $s[1]; cx = $(if ($near) { [int]$x } else { $c[0] }); cy = $(if ($near) { [int]$y } else { $c[1] }) }
+    $script:dragTimer.Start()
+}
+$script:dragTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:dragTimer.Interval = [TimeSpan]::FromMilliseconds(15)
+$script:dragTimer.Add_Tick({
+    $d = $script:drag
+    if (-not $d -or -not [PipWin]::LeftDown() -or -not [PipWin]::IsWindow($d.h)) { $script:drag = $null; $script:dragTimer.Stop(); return }
+    $c = [PipWin]::Cursor()
+    [PipWin]::MoveTo($d.h, $d.wx + $c[0] - $d.cx, $d.wy + $c[1] - $d.cy)
+})
+function Switch-VThrough {  # Ctrl+Alt+P · tray: the PiP window can't be clicked while it is on
+    $script:cfg.v_clickthrough = -not $script:cfg.v_clickthrough
+    Update-CfgFile @{ v_clickthrough = [bool]$script:cfg.v_clickthrough }
+    $script:vtItem.Checked = [bool]$script:cfg.v_clickthrough
+    Step-Pip
 }
 
 # 자동 업데이트, 켜져 있는 동안 (한 시간마다): a newer file starts and tells this one to quit
@@ -512,7 +661,9 @@ $timer.Add_Tick({
     if (Read-Cfg) {
         if ([double]$script:cfg.quit_at -gt $script:startedAt) { $script:app.Shutdown(); return }  # 설정 창의 '끄기'
         Set-Place; Set-MinHeight; $redraw = $true; $script:ctItem.Checked = [bool]$script:cfg.clickthrough
+        $script:vtItem.Checked = [bool]$script:cfg.v_clickthrough; if (-not $Test) { Step-Pip }
     }
+    if (-not $Test -and $script:tick % 4 -eq 0) { Step-Pip }   # 0.6 s: a new PiP window gets the 영상 오버레이 too
     Set-Frame   # the 설정 window stopped saying it's open (closed tab …): the line goes after 8 s
     $ed = Test-Editing
     if ($ed -ne $script:editing) { $script:editing = $ed; $redraw = $true }
@@ -546,7 +697,18 @@ $w.Add_MouseLeftButtonDown({
     Update-CfgFile @{ x = $script:cfg.x; y = $script:cfg.y; cx = $script:cfg.cx }
     Set-Place   # dropped on another monitor: fit its width there
 })
-$w.Add_SourceInitialized({ Set-ExStyle })
+$w.Add_SourceInitialized({
+    Set-ExStyle
+    # Ctrl+Alt+P: 영상 오버레이 클릭 통과 on / off (the PiP window can't be clicked to turn it off)
+    try {
+        [System.Windows.Interop.HwndSource]::FromHwnd((Get-Hwnd)).AddHook([System.Windows.Interop.HwndSourceHook] {
+            param($hwnd, $msg, $wp, $lp, [ref]$handled)
+            if ($msg -eq 0x312) { Switch-VThrough; $handled.Value = $true }
+            [IntPtr]::Zero
+        })
+        if (-not $Test) { [void][PipWin]::RegisterHotKey((Get-Hwnd), 1, 0x4003, 0x50) }   # MOD_ALT | MOD_CONTROL | MOD_NOREPEAT, P
+    } catch {}
+})
 
 # ---- 알림 영역 아이콘 (우클릭: 클릭 통과 · 종료 — 다른 설정은 ⚙ 가사 오버레이 설정) ----
 $tray = New-Object System.Windows.Forms.NotifyIcon
@@ -556,6 +718,9 @@ $menu = New-Object System.Windows.Forms.ContextMenuStrip
 $script:ctItem = $menu.Items.Add('클릭 통과')
 $script:ctItem.CheckOnClick = $true; $script:ctItem.Checked = [bool]$script:cfg.clickthrough
 $script:ctItem.Add_Click({ $script:cfg.clickthrough = $this.Checked; Set-ExStyle; Update-CfgFile @{ clickthrough = $this.Checked } })
+$script:vtItem = $menu.Items.Add('영상 오버레이 클릭 통과 (Ctrl+Alt+P)')
+$script:vtItem.Checked = [bool]$script:cfg.v_clickthrough
+$script:vtItem.Add_Click({ Switch-VThrough })
 [void]$menu.Items.Add('-')
 $quit = $menu.Items.Add('종료')
 $quit.Add_Click({ $script:app.Shutdown() })
@@ -579,6 +744,7 @@ if ($Test) {  # 시험: 몇 초 뒤 그린 글자를 출력하고 끝냄
 $w.Show()
 $timer.Start()
 [void]$script:app.Run()
+if (-not $Test) { [PipWin]::RestoreAll() }   # the PiP windows as they were
 $tray.Visible = $false; $tray.Dispose()
 if ($script:http) { $script:http.Stop() }
 if ($created) { $script:mutex.ReleaseMutex() }

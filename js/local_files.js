@@ -297,7 +297,7 @@ const LOCAL = {
     if (post && u.pathname === "/api/sync/save") return body.times == null ? this.saveOffset(body) : this.saveTimes(body);
     if (post && u.pathname === "/api/parts/save") return this.saveParts(body);
     if (post && u.pathname === "/api/lyrics/save") return this.saveLyrics(body);
-    if (["/api/now", "/api/ovset", "/api/ovprograms", "/api/frame"].includes(u.pathname)) return this.overlay(u.pathname, post, body);
+    if (["/api/now", "/api/ovset", "/api/ovprograms", "/api/frame", "/api/pip"].includes(u.pathname)) return this.overlay(u.pathname, post, body);
     throw new Error("플레이어에서 할 수 없는 일입니다 (싱크 만들기·가사 받기 등은 서버 PC 의 음원 관리에서).");
   },
   /* ---- 가사 오버레이(tools\lyrics_overlay.bat)와 주고받기: 오버레이가 이 PC 에 여는 창구 http://127.0.0.1:47613 ----
@@ -312,7 +312,7 @@ const LOCAL = {
   async overlay(path, post, body) {
     if (APP.on) return APP.overlay(path, post, body);  // 폰 앱: the app's floating lyrics window (app_bridge.js)
     const local = () => {  // overlay not running (or never used): drop the song notice, keep settings in this browser
-      if (path === "/api/now" || path === "/api/frame") return {ok: true};
+      if (path === "/api/now" || path === "/api/frame" || path === "/api/pip") return {ok: true};
       if (path === "/api/ovset") { if (post) store.set("ovset", {...store.get("ovset", {}), ...body}); return {...OVSET_DEFAULTS, ...store.get("ovset", {})}; }
       return {items: [], running: false};
     };

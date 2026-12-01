@@ -359,6 +359,11 @@ async function biliLength(ref) {
   return n;
 }
 
+/* 작은 창 (PiP — makePlayer pipOpen): the window holding the video box now. Its frames are in sight even while this tab is
+   hidden (minimized, another tab) — the hidden-tab rules below don't hold for them */
+let pipWin = null;
+const outOfSight = () => document.hidden && !pipWin;
+
 /* 재생기 하나로 보이게: mp3 는 <audio>, 온라인 곡은 중계 페이지 — 화면은 이것만 봄 (audio 와 같은 이름·이벤트)
    host: 중계 플레이어를 띄울 칸 (makePlayer 가 만든 #streamHost — 화면의 영상 칸 위로 옮겨 보임) */
 class LocalMedia extends EventTarget {
@@ -394,7 +399,7 @@ class LocalMedia extends EventTarget {
     // YouTube: no preload — the one kept YouTube player loads the next song itself (see tryRef).
     // Niconico: only while shown — a frame created while the tab is hidden stays silent; then the kept Niconico player loads it.
     // Other kinds (SoundCloud · Bilibili …): no preload — they are fallbacks, rarely next.
-    if (!ref || ref.kind !== "nico" || document.hidden || (this.br && this.br.ref.url === ref.url)) return;
+    if (!ref || ref.kind !== "nico" || outOfSight() || (this.br && this.br.ref.url === ref.url)) return;
     const pre = this.pre = {failed: false};
     pre.br = new BridgePlayer(this.host, ref, {mute: true, volume: 0, on: m => {
       // let it really start (muted) before pausing: a frame that has played can go on in a hidden tab
@@ -408,7 +413,7 @@ class LocalMedia extends EventTarget {
      test: Whale with another tab in front, the first YouTube song after Niconico songs needed a new frame and stayed silent
      until the tab was shown. With one ready per kind, songs while hidden only reuse (load) it. */
   warm(ref) {
-    if (!ref || document.hidden || this.kept[ref.kind]) return;
+    if (!ref || outOfSight() || this.kept[ref.kind]) return;
     const br = new BridgePlayer(this.host, ref, {mute: true, volume: 0, on: m => {
       if (m.ev === "state" && m.s === "playing") br.pause();
       else if (m.ev === "error" && this.kept[ref.kind] === br && br !== this.br) { this.kept[ref.kind] = null; br.destroy(); }
@@ -618,8 +623,20 @@ class LocalMedia extends EventTarget {
   watch() {
     const br = this.br, now = performance.now();
     if (!br || !this.refs || this.brPaused || this.priming || !br.ready || br.state !== "playing") return;
-    if (document.hidden || APP.screenOff || now - br.heard < 5000 || now - (this.revivedAt || 0) < 30000) return;
+    if (outOfSight() || APP.screenOff || now - br.heard < 5000 || now - (this.revivedAt || 0) < 30000) return;
     this.revive("silent");
+  }
+  /* the video box moved to / from the 작은 창 (PiP): its frames reloaded there → the parked ones go (made again when
+     needed) and the song starts again where it was, playing or paused as it was */
+  reframe() {
+    this.dropPreload();
+    const br = this.br;
+    for (const k in this.kept) { if (this.kept[k] && this.kept[k] !== br) this.kept[k].destroy(); this.kept[k] = null; }
+    if (!br || !this.refs) return;
+    diag("reframe", br.ref.kind + ":" + br.ref.id, pipWin ? "pip" : "page");
+    this.start = br.time(); this.autoplay = !this.brPaused; this.priming = !this.autoplay;
+    this.br = null; br.destroy();
+    this.tryRef(this.ri);
   }
   revive(why) {
     const br = this.br;
@@ -638,7 +655,7 @@ class LocalMedia extends EventTarget {
       const sent = performance.now();
       diag("cmd play", br.ref.kind + ":" + br.ref.id, `${br.state}${br.ready ? "" : " not-ready"} heard ${Math.round((sent - br.heard) / 1000)}s ago`);
       br.play();
-      setTimeout(() => { if (this.br === br && br.ready && !this.priming && br.heard < sent && !document.hidden && !APP.screenOff) this.revive("no answer to play"); }, 3000);
+      setTimeout(() => { if (this.br === br && br.ready && !this.priming && br.heard < sent && !outOfSight() && !APP.screenOff) this.revive("no answer to play"); }, 3000);
     }
     return Promise.resolve();
   }
@@ -860,7 +877,18 @@ function makePlayer(el) {
     f.className = "vjump " + (d < 0 ? "l" : "r"); f.textContent = d < 0 ? "« 10초" : "10초 »";
     host.appendChild(f); setTimeout(() => f.remove(), 600);
   };
+  // 작은 창: dragging the video moves the window (its top bar is cut off by the PC overlay, which does the moving)
+  let press = null, dragged = false;
+  shield.addEventListener("pointerdown", e => { press = pipWin && e.button === 0 && e.pointerType === "mouse" ? {x: e.screenX, y: e.screenY} : null; });
+  shield.addEventListener("pointermove", e => {
+    if (!press || !pipWin || Math.hypot(e.screenX - press.x, e.screenY - press.y) < 6) return;
+    const k = pipWin.devicePixelRatio || 1;  // the overlay works in real pixels
+    post("/api/pip", {drag: true, x: Math.round(press.x * k), y: Math.round(press.y * k)}).catch(() => {});
+    press = null; dragged = true;
+  });
+  shield.addEventListener("pointerup", () => { press = null; });
   shield.addEventListener("click", e => {
+    if (dragged) { dragged = false; return; }  // the end of a drag, not a play / pause
     const left = e.clientX - host.getBoundingClientRect().left < host.getBoundingClientRect().width / 2;
     if (tap && tap.left === left) { clearTimeout(tap.t); tap = null; return jump(left ? -10 : 10); }
     if (tap) clearTimeout(tap.t);
@@ -874,6 +902,78 @@ function makePlayer(el) {
   fsBtn.hidden = !document.fullscreenEnabled;
   fsBtn.addEventListener("click", () => document.fullscreenElement ? document.exitFullscreen() : host.requestFullscreen().catch(() => {}));
   host.appendChild(fsBtn);
+  // 작은 창 (user request 2026-11-28): Whale's own PiP closed at every next song (each song is a new frame) and took the
+  // video only (no Niconico comments). The whole video box moves into a Document PiP window instead — it stays across songs,
+  // the comments come along. Moving reloads the frames → the song goes on where it was (LocalMedia.reframe).
+  // See-through / click-through / no top bar can't be set from a page: the PC overlay does it (영상 오버레이 — lyrics_overlay.ps1
+  // Step-Pip, told the inside size here; dragging the video moves the window, the cut bar's job).
+  const pipBtn = document.createElement("button");
+  pipBtn.type = "button"; pipBtn.className = "vfs vpip"; pipBtn.setAttribute("aria-label", "작은 창");
+  pipBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor"/></svg>';
+  pipBtn.hidden = !window.documentPictureInPicture;
+  pipBtn.addEventListener("click", () => pipWin ? pipWin.close() : pipOpen());
+  host.appendChild(pipBtn);
+  const pipTitle = () => { pipBtn.title = pipWin ? "작은 창 닫기 (원래 자리로)" : "작은 창으로 띄우기 (항상 위 · 다음 곡도 그대로)"; };
+  pipTitle();
+  async function pipOpen() {
+    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+    const r = host.getBoundingClientRect();
+    let w;
+    try { w = await documentPictureInPicture.requestWindow({width: Math.round(r.width) > 100 ? Math.round(r.width) : 480, height: Math.round(r.height) > 60 ? Math.round(r.height) : 270}); }
+    catch (e) {
+      diag("pip", "refused", e && e.name);
+      // a browser that has the call but can't open the window (the Claude app's browser pane: InvalidStateError) — say so
+      // instead of a button that does nothing (user report 2026-11-28)
+      if (!e || e.name !== "NotAllowedError") uiAlert("이 브라우저에서는 작은 창을 띄울 수 없어요. 웨일 · 크롬 · 엣지에서 써 주세요.");
+      return;
+    }
+    const d = w.document;
+    d.title = "음원 플레이어 영상";
+    for (const a of document.documentElement.attributes) d.documentElement.setAttribute(a.name, a.value);  // theme
+    // the player's styles as text: a player opened as a file can't load its css files into the PiP page (user report
+    // 2026-11-28: the parked frame of the song before wasn't hidden and stayed over the new song's video)
+    const css = [];
+    for (const s of document.styleSheets) {
+      try { css.push([...s.cssRules].map(r => r.cssText).join("\n")); }
+      catch (e) { if (s.href) { const l = d.createElement("link"); l.rel = "stylesheet"; l.href = s.href; d.head.appendChild(l); } }
+    }
+    const st = d.createElement("style");
+    // the rules the video box can't do without, in case a sheet above couldn't be read (shared_screen_style.css)
+    st.textContent = "#streamHost{position:fixed;overflow:hidden;background:#000}#streamHost iframe{display:block;width:100%;height:100%;border:0}"
+      + "#streamHost iframe.pre{position:absolute;left:0;top:0;opacity:.01;pointer-events:none;z-index:-1}#streamHost .vshield{position:absolute;inset:0;z-index:2}"
+      + "#streamHost .vfs{position:absolute;right:8px;bottom:8px;z-index:3;width:38px;height:38px;padding:7px;border:0;border-radius:8px;background:rgba(0,0,0,.55);color:#fff;cursor:pointer}"
+      + "#streamHost .vfs svg{width:100%;height:100%;display:block}#streamHost[data-pip] .vfs:not(.vpip){display:none}\n" + css.join("\n");
+    d.head.appendChild(st);
+    d.body.style.cssText = "margin:0;background:#000;overflow:hidden";
+    // the bridge pages tell their parent — now this window: handed on to the player's own listeners here
+    w.addEventListener("message", e => dispatchEvent(new MessageEvent("message", {data: e.data, origin: e.origin, source: e.source})));
+    // its inside size (page px) → the PC overlay finds the window and cuts the bar above it (again after a resize). The
+    // overlay takes the scale from the window's width — screen scale × page zoom (user report 2026-11-28: the bar stayed at 175%)
+    let rt = 0;
+    const tell = () => post("/api/pip", {open: true, w: w.innerWidth, h: w.innerHeight}).catch(() => {});
+    w.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(tell, 200); });
+    setTimeout(tell, 300);
+    w.addEventListener("pagehide", () => {
+      if (pipWin !== w) return;
+      clearTimeout(rt); post("/api/pip", {open: false}).catch(() => {});
+      pipWin = null; document.body.appendChild(host); pipMoved();
+    });
+    // The PiP window is a page of its own the user hasn't clicked yet — the browser won't let its videos play with sound
+    // (user report 2026-11-28: the video stopped as soon as it opened, and each next song hung for minutes). One click in it
+    // is enough for the rest of its life: until then a cover asks for it, and that click plays on.
+    const was = !audio.paused;
+    const go = d.createElement("div");
+    go.style.cssText = "position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);"
+      + "color:#fff;font:700 18px/1.4 'Malgun Gothic',sans-serif;text-align:center;cursor:pointer";
+    go.textContent = was ? "▶ 한 번 눌러 주세요 (이어서 재생)" : "▶ 한 번 눌러 주세요 (이 창에서 재생하려면)";
+    go.addEventListener("click", () => { go.remove(); if (was) audio.play(); });
+    pipWin = w; d.body.appendChild(host); d.body.appendChild(go); pipMoved();
+  }
+  function pipMoved() {
+    host.toggleAttribute("data-pip", !!pipWin); pipTitle();
+    placed = ""; placeNow();
+    audio.reframe();
+  }
   let actT = 0;
   host.addEventListener("pointerdown", e => { if (e.pointerType !== "mouse") { host.dataset.act = 1; clearTimeout(actT); actT = setTimeout(() => delete host.dataset.act, 2500); } });
   document.addEventListener("fullscreenchange", () => { host.toggleAttribute("data-fs", document.fullscreenElement === host); placed = ""; placeNow(); });
@@ -989,6 +1089,7 @@ function makePlayer(el) {
     placed = cls + css; host.className = cls; host.style.cssText = css;
   }
   function placeNow() {
+    if (pipWin) return setHost("shown", "left:0;top:0;width:100%;height:100%");  // 작은 창: the whole window
     if (document.fullscreenElement === host) return;  // full screen: the browser sizes it
     let r = null;
     // 폰 화면이 꺼짐: 영상 칸을 1px 로 접음 → 작은 플레이어라 유튜브·니코니코가 낮은 화질로 받음 (user request 2026-11-15, battery)

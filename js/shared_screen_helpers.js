@@ -264,11 +264,14 @@ const SET_KEYS = {
   font: ["font.ja", "font.etc", "font.bold_ja", "font.bold_etc"],
   m: ["m.report", "m.overlay", "m.zoom", "m.ear.connectPlay", "m.ear.unplugPause", "m.ear.ask"],
   play: ["play.fadein", "play.fadeout"],  // ⚙ › 재생 (2026-11-19)
+  vov: ["vo.v_enabled", "vo.v_opacity", "vo.v_clickthrough"],  // ⚙ › 영상 오버레이 (2026-11-28, PC player only)
   addon: ["addon.get"],  // ⚙ › 추가기능 (2026-11-19, PC only)
   app: ["app.apk"],  // ⚙ › 앱 설치 (2026-11-22, web only — PC and phone)
 };
 /* ⚙ › 추가기능 (user request 2026-11-19): the PC add-ons (overlay + extension, play_engine.js openSetupGuide) — not on phones */
 const addonOk = () => typeof openSetupGuide === "function" && !APP.on && !BILI_TOUCH();
+/* ⚙ › 영상 오버레이 (user request 2026-11-28): the 작은 창 (PiP) — the PC overlay program does it, so Windows PCs only */
+const vovOk = () => typeof OV_PC === "function" && OV_PC() && typeof SHELL !== "undefined";
 const SETNEW = {fonts: []};
 function setKeys(all = false) {
   const phone = !all && (APP.on || document.body.classList.contains("m"));
@@ -276,6 +279,7 @@ function setKeys(all = false) {
     ov: SET_KEYS.ov.filter(k => all || !(phone && k === "ov.target")),  // 앞에 있을 때만: PC only
     font: [...SET_KEYS.font, ...SETNEW.fonts.map(f => "font:" + f.id)],
     m: all || phone ? SET_KEYS.m : [],
+    vov: all || vovOk() ? SET_KEYS.vov : [],
     // 페이드 is an extension feature → shown in 추가기능 where that part exists (user request 2026-11-19)
     play: all || !addonOk() ? SET_KEYS.play : [],
     addon: all ? SET_KEYS.addon : addonOk() ? [...SET_KEYS.addon, ...SET_KEYS.play] : [],
@@ -291,7 +295,7 @@ function setSeen(keys) {
 /* the badges: ⚙ (PC toolbar) · the phone menu's 설정 and its '가사 · 오버레이 설정' button */
 function setBadge() {
   const put = (el, n) => { if (el) { el.hidden = !n; el.textContent = n; } };
-  const win = setNew("ov").length + setNew("font").length + setNew("play").length + setNew("addon").length + setNew("app").length;
+  const win = setNew("ov").length + setNew("vov").length + setNew("font").length + setNew("play").length + setNew("addon").length + setNew("app").length;
   put(document.getElementById("setBadge"), win);
   put(document.getElementById("mSetBadge"), win + setNew("m").length);
   put(document.getElementById("mOvBadge"), win);
@@ -324,7 +328,7 @@ function ovPreview(d) {
   const av = (d.querySelector('[data-k="align"]:checked') || {}).value || "center", al = {left: "flex-start", right: "flex-end"}[av] || "center";  // 정렬 (2026-11-20)
   box.innerHTML = `<div class="ovprevhd">미리보기</div><div class="ovbox" style="width:${Math.min(100, num("width_pct", 60))}%;--al:${al};--ta:${av}">${h}</div>`;  // 가로 폭 = % of the screen (2026-11-20) → % of the preview
 }
-const OVSET_DEFAULTS ={x: -1, y: -1, width: 1100, width_pct: 60, align: "center", size: 22, info_size: 12, outline: 2, opacity: 100, clickthrough: false, target: "ffxiv_dx11", info: true, editing_at: 0, quit_at: 0, enabled: true, font_ja: "", font_etc: "", font_bold_ja: false, font_bold_etc: false};  // font_*: font_setting.js
+const OVSET_DEFAULTS ={x: -1, y: -1, width: 1100, width_pct: 60, align: "center", size: 22, info_size: 12, outline: 2, opacity: 100, clickthrough: false, target: "ffxiv_dx11", info: true, editing_at: 0, quit_at: 0, enabled: true, font_ja: "", font_etc: "", font_bold_ja: false, font_bold_etc: false, v_enabled: true, v_opacity: 100, v_clickthrough: false};  // font_*: font_setting.js · v_*: 영상 오버레이
 async function openPlayerSettings(want = "") {  // want: the part to show (e.g. "addon" from the Bilibili warning)
   let c, progs = [];
   LOCAL.ovEnable();  // from now on this browser talks to the overlay (no folder picking — user request)
@@ -340,8 +344,9 @@ async function openPlayerSettings(want = "") {  // want: the part to show (e.g. 
   d.className = "uidlg ovset " + (phoneUi ? "setfold" : "setnav");
   const lead = typeof SHELL !== "undefined" && SHELL.setLead;  // 플레이어 화면에서만
   const fonts = typeof fontSettingsHtml === "function" ? await fontSettingsHtml() : "";  // 글꼴 (font_setting.js, player only)
-  const addon = lead && addonOk();
-  const secs = [fonts && ["font", "글꼴"], lead && !addon && ["play", "재생"], ["ov", "오버레이"], addon && ["addon", '추가기능<small class="setsub">확장프로그램 필요</small>'], !APP.on && ["app", "앱 설치"]].filter(Boolean);  // 앱 설치: its own part so phones see it too (user request 2026-11-22)  // 추가기능: last (2026-11-19)  // 재생: 페이드 (2026-11-19, player only)  // 가사 먼저 보이기 moved into 오버레이 (user request 2026-11-18) · 글꼴 first (2026-11-19; named 가사 for a while)
+  const addon = lead && addonOk(), vov = lead && vovOk();
+  // 가사 오버레이 · 영상 오버레이 side by side, each on / off on its own (user request 2026-11-28)
+  const secs = [fonts && ["font", "글꼴"], lead && !addon && ["play", "재생"], ["ov", "가사 오버레이"], vov && ["vov", "영상 오버레이"], addon && ["addon", '추가기능<small class="setsub">확장프로그램 필요</small>'], !APP.on && ["app", "앱 설치"]].filter(Boolean);  // 앱 설치: its own part so phones see it too (user request 2026-11-22)  // 추가기능: last (2026-11-19)  // 재생: 페이드 (2026-11-19, player only)  // 가사 먼저 보이기 moved into 오버레이 (user request 2026-11-18) · 글꼴 first (2026-11-19; named 가사 for a while)
   if (fonts) SETNEW.fonts = FONT.list || [];  // just read fresh by fontSettingsHtml
   const fresh = Object.fromEntries(secs.map(([k]) => [k, setNew(k)]));  // new items, as they were when the window opened
   const nb = k => `<b class="setnb"${fresh[k].length ? "" : " hidden"}>${fresh[k].length}</b>`;
@@ -368,7 +373,12 @@ async function openPlayerSettings(want = "") {  // want: the part to show (e.g. 
       ${[["left", "왼쪽"], ["center", "가운데"], ["right", "오른쪽"]].map(([v, t]) => `<label><input type="radio" name="ovAlign" data-k="align" value="${v}" hidden>${t}</label>`).join("")}</div></div>
     <p class="muted">발음·번역 줄은 플레이어의 '발음'·'번역' 체크를 따릅니다.</p>
     <div class="row"><button data-act="reset">위치 처음으로 (화면 아래 가운데)</button></div>
-    <div class="ovprev" data-ovprev aria-hidden="true"></div>`)}${addon ? sec("addon", `
+    <div class="ovprev" data-ovprev aria-hidden="true"></div>`)}${vov ? sec("vov", `
+    <p class="muted">영상 위 <b>작은 창</b> 단추로 띄운 창에 써요. 가사 오버레이와 따로 켜고 꺼요. 켜 두면 창 맨 위 막대가 없어지고, 영상을 끌어서 옮겨요.</p>
+    <label class="inline"><input type="checkbox" data-k="v_enabled"> 영상 오버레이 켜기</label>
+    <label class="rng">불투명도 <b data-v="v_opacity"></b><input type="range" min="10" max="100" step="5" data-k="v_opacity"></label>
+    <label class="inline"><input type="checkbox" data-k="v_clickthrough"> 클릭 통과 (영상을 눌러도 뒤 창으로 — <b>Ctrl+Alt+P</b>로도 켜고 꺼요)</label>
+    <p class="muted">가사 오버레이 프로그램이 켜져 있어야 돼요 (Windows).</p>`) : ""}${addon ? sec("addon", `
     <p class="muted">가사 오버레이(바탕이 투명한 가사 창)와 확장 프로그램은 따로 받아요. 아래 단추를 누르면 이 PC에 아직 없는 것만 차례로 알려 줘요. 확장 프로그램이 있어야 니코니코 · 유튜브 · SoundCloud · Vimeo · 비리비리 영상에 배속 · 키 변경이 되고, 비리비리 볼륨 조절 · 유튜브 광고 건너뛰기도 돼요.</p>
     <ul class="addst" data-addst><li class="muted">확인하는 중…</li></ul>
     <div class="row"><button class="primary" data-act="addon">추가기능 내려받기 · 넣기</button></div>
@@ -424,7 +434,7 @@ async function openPlayerSettings(want = "") {  // want: the part to show (e.g. 
   if (fonts) fontSettingsBind(d);
   const ins = [...d.querySelectorAll("[data-k]")];
   for (const i of ins) { if (i.type === "checkbox") i.checked = !!c[i.dataset.k]; else if (i.type === "radio") i.checked = i.value === (c[i.dataset.k] || "center"); else i.value = String(c[i.dataset.k]).replace(/\.exe$/i, ""); }
-  const showVals = () => d.querySelectorAll("[data-v]").forEach(b => b.textContent = d.querySelector(`[data-k=${b.dataset.v}]`).value + (b.dataset.v === "opacity" || b.dataset.v === "width_pct" ? "%" : ""));
+  const showVals = () => d.querySelectorAll("[data-v]").forEach(b => b.textContent = d.querySelector(`[data-k=${b.dataset.v}]`).value + (b.dataset.v === "opacity" || b.dataset.v === "v_opacity" || b.dataset.v === "width_pct" ? "%" : ""));
   showVals(); ovPreview(d);
   d.querySelectorAll("[data-fade]").forEach(r => {  // 페이드 (browser keys fadeIn · fadeOut — play_engine.js fadeSecs)
     const k = r.dataset.fade, v = d.querySelector(`[data-fade-v=${k}]`), show = () => v.textContent = +r.value ? (+r.value).toFixed(1) + "초" : "끔";
