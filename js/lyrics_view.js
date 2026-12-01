@@ -79,8 +79,9 @@ function showViews(it) {
     $("nowDate").title = "니코니코 원곡 재생수 (지금 받은 값)";
   }).catch(fail);
 }
-/* 곡 태그: 보컬(보컬 색) → 노래방(TJ·JOY만; 내려간 기기는 어느 기기든 취소선 칩 — user request 2026-11-15) → 내부 분류(한국·일본 목록) → 나무위키 분류(평범한 칩) · 아래에 노래방 목록 각주(작게) */
-const KARAOKE_TAG = {TJ: "TJ", JOYSOUND: "JOY"};
+/* 곡 태그: 보컬(보컬 색) → 노래방(내려간 기기는 어느 기기든 취소선 칩 — user request 2026-11-15) → 내부 분류(한국·일본 목록) → 나무위키 분류(평범한 칩) · 아래에 노래방 목록 각주(작게) */
+// every machine gets a chip (user 2026-11-28: was TJ·JOY only, so DAM-only songs showed just the '일본' list chip)
+const KARAOKE_TAG = {TJ: "TJ", 금영: "금영", DAM: "DAM", JOYSOUND: "JOY", UGA: "UGA"};
 /* 특정 기기에서만 선곡 가능 (나무위키 ⓗ · ⓢ, user request 2026-11-15): the symbol after the brand + its meaning on hover */
 const karaOnlyMark = (it, b) => it.only && it.only[b] ? `<small>${esc(it.only[b].charAt(0))}</small>` : "";
 const karaOnlyTip = (it, b, base) => it.only && it.only[b] ? `${base} — 특정 기기에서만 선곡 가능: ${it.only[b]}` : base;
