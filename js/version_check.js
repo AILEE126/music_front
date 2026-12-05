@@ -30,7 +30,8 @@ function vcHead() {
 }
 
 async function vcCheck(force) {
-  if (VC.busy || VC.stale || location.protocol === "file:") return;
+  // run from localhost: never the same as GitHub — no 새로고침 notice (user request 2026-12-05)
+  if (VC.busy || VC.stale || location.protocol === "file:" || vcLocal()) return;
   if (!force && Date.now() - VC.lastAt < 2 * 60 * 1000) return;
   VC.busy = true; VC.lastAt = Date.now();
   try {

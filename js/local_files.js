@@ -68,6 +68,24 @@ const LOCAL = {
   dir: null, gh: null, base: "", items: new Map(), chains: new Map(),
   get ready() { return !!(this.dir || this.gh); },
 
+  /* ---- localhost = 관리자 (user request 2026-12-05: "토큰입력 없이 관리자모드 — 기존 관리자토큰이랑 동일하게 작동"):
+     the player opened from a localhost server over the folder holding music_front and music_backend
+     (.claude/launch.json 'localhost') takes this PC's 관리자 token (music_backend local/github_tokens.json — the
+     tokens; Server/data/tokens.json — which one is 관리자) and opens GitHub with it, as if it was typed → null if none */
+  async devToken() {
+    const m = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && /^(.*\/)music_front\/html\//.exec(location.pathname);
+    if (!m) return null;
+    const get = u => fetch(m[1] + u, {cache: "no-store"}).then(r => r.ok ? r.json() : null).catch(() => null);
+    const [loc, shared] = await Promise.all([get("music_backend/local/github_tokens.json"), get(`music_backend/${DATA_REPO_DIR}tokens.json`)]);
+    const adm = new Set(((shared || {}).tokens || []).filter(t => t.perm === "관리자").map(t => t.sha256));
+    for (const t of (loc || {}).tokens || []) {
+      if (!t.token) continue;
+      const h = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t.token)))].map(b => b.toString(16).padStart(2, "0")).join("");
+      if (adm.has(h)) return {repo: (shared || {}).repo || loc.repo || "AILEE126/music_backend", token: t.token};
+    }
+    return null;
+  },
+
   /* ---- 깃허브에서 열기: 저장소(아이디/이름)·토큰 → 그 저장소의 Server/data 를 읽고 씀 (기억: 이 브라우저에만) ---- */
   savedGitHub() {
     return store.get("gh", null);

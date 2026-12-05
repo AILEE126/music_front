@@ -78,8 +78,10 @@ async function offlineOpened() {
   qRestoreAfterReload(rit && it === rit ? rit : null);  // after an update reload: the queue as it was
 }
 async function offlineIntro() {
-  const gh = LOCAL.savedGitHub();
+  const gh = LOCAL.savedGitHub(), dev = await LOCAL.devToken();
   showLoad("여는 중…");
+  // localhost: this PC's 관리자 token, as if typed (local_files.js devToken) — not kept in the browser
+  if (dev) { try { await LOCAL.useGitHub(dev.repo, dev.token, false); return offlineOpened(); } catch (e) { return offlineDialog(e.message); } }
   // kept in this browser again (user request 2026-11-17 — typing it at every start was too much): opens at once with the
   // nickname kept too; an expired token → the dialog with the reason
   if (gh && gh.token && store.get("reportWho", "")) {

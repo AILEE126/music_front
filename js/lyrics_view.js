@@ -84,6 +84,8 @@ function showViews(it) {
 const KARAOKE_TAG = {TJ: "TJ", 금영: "금영", DAM: "DAM", JOYSOUND: "JOY", UGA: "UGA"};
 /* 특정 기기에서만 선곡 가능 (나무위키 ⓗ · ⓢ, user request 2026-11-15): the symbol after the brand + its meaning on hover */
 const karaOnlyMark = (it, b) => it.only && it.only[b] ? `<small>${esc(it.only[b].charAt(0))}</small>` : "";
+// hover shows the machine's song number too (user request 2026-12-05)
+const karaNoTip = (it, b) => it.nums && it.nums[b] ? `노래방 수록 — ${b} ${it.nums[b]}번` : "노래방 수록";
 const karaOnlyTip = (it, b, base) => it.only && it.only[b] ? `${base} — 특정 기기에서만 선곡 가능: ${it.only[b]}` : base;
 /* 보컬이 너무 많은 곡 (user request 2026-11-16): 앞 VOCAL_SHOW 명만 칩 · 나머지는 '+N' 칩 (곡 상태 태그 MANY_VOCALS 의 색) →
    누르면 전체 보컬을 스크롤되는 작은 팝업으로 (펼치면 세로 화면에서 영상·가사가 밀려나서). 제목 옆 보컬 줄도 같음 */
@@ -203,7 +205,7 @@ function renderMeta(it) {
     vocal: [...vocals.slice(0, VOCAL_SHOW).map(vocalChip), ...(vocals.length > VOCAL_SHOW ? [vocalMoreChip(vocals.length - VOCAL_SHOW, vocals.length)] : [])],
     // VocaDB 보조 보컬 (user request 2026-11-22): a plain chip — no color, no card, not a vocal anywhere else
     support: String(it.support || "").split(", ").filter(Boolean).map(n => `<span class="b" title="보컬(보조 보컬)">${esc(n)}</span>`),
-    kara: kara.map(([t, b]) => `<span class="b kara" style="--bc:${tagColor("kara", b) || BRAND_COLOR[b]}" title="${esc(karaOnlyTip(it, b, "노래방 수록"))}">${esc(t)}${karaOnlyMark(it, b)}</span>`),
+    kara: kara.map(([t, b]) => `<span class="b kara" style="--bc:${tagColor("kara", b) || BRAND_COLOR[b]}" title="${esc(karaOnlyTip(it, b, karaNoTip(it, b)))}">${esc(t)}${karaOnlyMark(it, b)}</span>`),
     gone: Object.keys(it.gone || {}).map(b => `<span class="b kara gone" style="--bc:${tagColor("kara", b) || BRAND_COLOR[b] || "#888"}" title="노래방에서 내려간 곡입니다 (${esc(b)} ${esc(it.gone[b])})">${esc(KARAOKE_TAG[b] || b)}</span>`),
     list: lists.map(tagChip),
     tag: inner.filter(t => !lists.includes(t) && !isPlain(t)).map(tagChip),
@@ -242,7 +244,8 @@ function songTimes() {
   times = sj && (song.sync_state === "ok" || song.sync_state === "resync") ? sj.times : null;  // 재싱크 필요여도 지난 싱크로 우선 표시
   offset = sj ? +sj.offset || 0 : 0;
 }
-const syncAsk = () => !times && !editing && !!(cur && cur.site !== "local");  // 싱크 button → 싱크 신청 (btnEdit)
+// 싱크 button → 싱크 신청 (btnEdit); admins always get the sync edit (user request 2026-12-05: 가사다름 opened 싱크 신청)
+const syncAsk = () => !times && !editing && !!(cur && cur.site !== "local") && !(typeof isAdmin === "function" && isAdmin());
 function renderSyncChip() {
   const c = $("syncChip"), sj = song && song.sync;
   let txt = "싱크 없음", cls = "b sync";
@@ -357,15 +360,25 @@ function asrDiffShow() {
   if (n) box.querySelector(".lsrc")?.insertAdjacentHTML("afterend", `<div class="asrd sum">자동 인식 가사에서 바뀐 곳 ${n}줄</div>`);
 }
 
+// 앞부터 재생 (user request 2026-12-05, button right of the whole shift): a click in 싱크 plays from a bit before the
+// group's time; off = right at the time
+const editPre = s => store.get("sync.pre", true) ? s : 0;
+function preBtn() {
+  const on = store.get("sync.pre", true), b = $("editPre");
+  b.textContent = on ? "앞부터 재생 켬" : "앞부터 재생 끔"; b.classList.toggle("primary", on);
+  b.title = on ? "묶음을 누르면 그 시간 1초 앞부터 재생 (시간 고치기는 0.5초 앞) — 누르면 끔" : "묶음을 누르면 그 시간에 바로 재생 — 누르면 켬";
+}
+$("editPre").onclick = () => { store.set("sync.pre", !store.get("sync.pre", true)); preBtn(); };
+preBtn();
 $("lyrics").addEventListener("click", e => {
   const g = e.target.closest(".g"); if (!g) return;
   const i = +g.dataset.i;
   if (editing) {  // 싱크 (파트분리 · 가사편집 clicks are taken before this — capture listener below)
     const d = e.target.closest("button[data-d]");
     if (e.target.closest(".tv")) { if (!e.target.closest("input")) stampType(i, e.target.closest(".tv")); return; }
-    if (d) { if (editTimes[i] != null) { editTimes[i] = Math.max(0, +(editTimes[i] + +d.dataset.d).toFixed(2)); editOk[i] = true; audio.currentTime = Math.max(0, editTimes[i] - 0.5); } }
+    if (d) { if (editTimes[i] != null) { editTimes[i] = Math.max(0, +(editTimes[i] + +d.dataset.d).toFixed(2)); editOk[i] = true; audio.currentTime = Math.max(0, editTimes[i] - editPre(0.5)); } }
     else if (e.shiftKey) { editPick(i); return; }  // Shift held: the pick reaches from the dashed group to this one (editPick)
-    else { editSel = null; cursor = i; if (editTimes[i] != null) audio.currentTime = Math.max(0, editTimes[i] - 1); }
+    else { editSel = null; cursor = i; if (editTimes[i] != null) audio.currentTime = Math.max(0, editTimes[i] - editPre(1)); }
     renderStamps(); return;
   }
   if (times) { audio.currentTime = Math.max(0, times[i] + offset); if (audio.paused) audio.play(); }
@@ -619,7 +632,7 @@ function setEditMode(m) {
   // its own above 저장 · 취소 and took too much room)
   $("editGuide").innerHTML = EDIT_GUIDE[m] + (m === "sync" ? ' <button id="btnEditHelp">싱크 모든 동작 확인</button>' : "");
   asrDiffShow();
-  $("offBox").hidden = $("undoBox").hidden = m !== "sync";
+  $("offBox").hidden = $("undoBox").hidden = $("preBox").hidden = m !== "sync";
   $("partRow").hidden = m !== "parts";
   if (m !== "parts") $("partNew").hidden = true;
   $("editbar").classList.toggle("sync", m === "sync");  // phone ↑ ↓ keys: 싱크 only
@@ -694,7 +707,7 @@ $("btnEdit").onclick = async () => {
     stopEdit(); renderLyrics(); return;
   }
   // no sync of the server's (none · failed · lyrics changed) → no sync edit, the report opens as 싱크 신청 instead
-  // (user request 2026-11-29: "자동싱크 없으면 유저싱크 못만드는것으로" — admins too; an mp3 folder song keeps its own edit)
+  // (user request 2026-11-29: "자동싱크 없으면 유저싱크 못만드는것으로"; an mp3 folder song keeps its own edit — admins: syncAsk)
   if (syncAsk()) return openReport({kind: "싱크 신청", it: cur});
   // OPEN CHANNEL (user request 2026-11-20): syncing leaves the channel — asked first; the channel's song stays here to sync
   if (typeof LT !== "undefined" && LT.chOn && LT.role) {
@@ -716,6 +729,7 @@ function editHelp() {
       [["Space"], "곡 재생 · 정지"],
       [["←", "→"], "곡 5초 이동"],
       [["묶음 클릭"], "그 묶음으로 이동"],
+      [["앞부터 재생"], "켜면 묶음 1초 앞부터 · 끄면 바로"],
     ]],
     ["시간 고치기", [
       [["<<", ">>"], "0.1초씩"],

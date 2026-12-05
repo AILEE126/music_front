@@ -154,6 +154,8 @@
           <!-- user request 2026-11-25: 0.2 s steps were too coarse, and the buttons look like each group's own (<< < time > >>): << >> 0.1 s, < > 0.01 s -->
           <button id="offMinus" title="전체 0.1초 앞으로">&lt;&lt;</button><button id="offMinusS" title="전체 0.01초 앞으로">&lt;</button><span id="offVal">±0.00초</span><button id="offPlusS" title="전체 0.01초 뒤로">&gt;</button><button id="offPlus" title="전체 0.1초 뒤로">&gt;&gt;</button>
         </div>
+        <!-- user request 2026-12-05: a group click plays from a bit before its time — on / off (off = right at the time) -->
+        <div class="offset" id="preBox"><button id="editPre"></button></div>
         <span style="flex:1"></span>
         <div class="editend"><div><!-- thin buttons: user request 2026-11-26 -->
         <button class="primary" id="btnEditSave">저장</button><button id="btnEditDraft" title="확정하지 않고 저장 — 싱크는 '확인 대기'로 남음 (관리자)" hidden>임시저장</button><button id="btnEditCancel">취소</button><!-- 임시저장: user request 2026-11-25, admin only -->
