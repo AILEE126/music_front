@@ -1328,7 +1328,6 @@ function makePlayer(el) {
   let endedWhileSending = false;
   const onEnd = () => {
     if (P.editing) return;  // 플레이어에서 싱크를 직접 맞추는 중이면 넘어가지 않음
-    if (P.holdEnd && P.holdEnd()) return;  // update waiting for this song's end (version_check.js): it reloads instead
     if (P.gameHold && P.gameHold()) return;  // 리듬게임 창이 열려 있음: the song stops at its end, no next song (rhythm_game.js, 2026-11-27)
     if (P.follow) return;  // 같이듣기 손님: 방장이 다음 곡으로 넘김 (listen_together.js)
     if (P.repeat === "one") { audio.currentTime = skipOf(P.now, "skipA"); audio.play(); } else P.next(true);
@@ -1403,9 +1402,7 @@ function makePlayer(el) {
      tab reloads or is restored, not shared with a new tab); on start-up the screen resumes it (P.takeResume). Paused = forget. */
   const RESUME_KEY = "player.resume", RESUME_MAX = 30 * 60 * 1000;
   let resumeSeek = null;  // {it, t}: the next P.load of that song starts there
-  let resumeFixed = false;  // P.resumeNext set what to play after the reload — keep it
   function saveResume() {
-    if (resumeFixed) return;
     try {
       if (P.now && !audio.paused && !P.follow && !P.editing)
         sessionStorage.setItem(RESUME_KEY, JSON.stringify({k: keyOf(P.now), t: audio.currentTime || 0, at: Date.now()}));
@@ -1415,16 +1412,14 @@ function makePlayer(el) {
   setInterval(saveResume, 3000);  // hidden tab: timers may run once a minute — position is then up to that old
   audio.addEventListener("pause", saveResume);
   addEventListener("pagehide", saveResume);
+  // 가사 오버레이 켜기 also opens the PiP (= 영상 오버레이) while the video shows (user request 2026-12-05 — the PiP button
+  // stays as it is). Called right in the button's click: the browser opens a PiP window only on a click
+  P.pipAlong = () => { if (!pipWin && !pipBtn.hidden && host.className === "shown") pipOpen(); };
   /* start-up: song key + position if this tab was playing just before it reloaded (null otherwise) — read once */
   P.takeResume = () => {
     let r = null;
     try { r = JSON.parse(sessionStorage.getItem(RESUME_KEY) || "null"); sessionStorage.removeItem(RESUME_KEY); } catch (e) {}
     return r && r.k && Date.now() - r.at < RESUME_MAX ? r : null;
-  };
-  // update reload after the current song (version_check.js): the page comes back playing this song from the start
-  P.resumeNext = it => {
-    resumeFixed = true;
-    try { if (it) sessionStorage.setItem(RESUME_KEY, JSON.stringify({k: keyOf(it), t: 0, at: Date.now()})); else sessionStorage.removeItem(RESUME_KEY); } catch (e) {}
   };
   P.resumeAt = (it, t) => { resumeSeek = t > 3 ? {it, t: Math.max(0, t - 1)} : null; diag("resume", it.title, `t=${Math.round(t)}`); };
 

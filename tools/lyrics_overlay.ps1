@@ -14,6 +14,7 @@
 # 알림 영역 아이콘(우클릭): 클릭 통과 · 종료
 # 발음·번역 줄은 플레이어의 '발음'·'번역' 체크를 그대로 따름. 플레이어가 15초 넘게 소식이 없으면(닫힘) 가사를 숨김
 # 영상 오버레이 (2026-11-28): 플레이어의 PiP 창에 불투명도 · 클릭 통과 · 위 막대 없애기 — PiP 를 띄우면 켜짐 (2026-12-02, ⚙ › 영상 오버레이)
+#       붙일 프로그램이 정해져 있으면 영상도 그 창이 앞에 있을 때만 보임 (2026-12-05)
 
 param(
     [Parameter(Position = 0)][string]$Url = '',   # 'musicoverlay:start' 링크로 켰을 때 (bat 처럼 보이기)
@@ -219,7 +220,7 @@ $WS_EX_TRANSPARENT = 0x20; $WS_EX_TOOLWINDOW = 0x80; $WS_EX_LAYERED = 0x80000; $
 
 # 오버레이 버전 (user request 2026-11-19): the player compares it (/ovprograms ver) with this file in its own tools/ folder
 # and asks for the new zip when the running one is older — bump it with every change of this file
-$OV_VER = 10   # 3: a newer bat replaces a running older overlay by itself · 4: parts (names, side by side) · 5: no terminal window (conhost --headless) · 6: negative x kept (no jump back to the middle) · width grows both sides · 7: place = centre, fitted to its monitor (4K · wide · dual) · 가로 폭 in % of the monitor · 정렬 · /frame (구역 표시) · 8: updates itself from music_front main (start · hourly) · 9: owner — only the page that turned it on is shown · 10: 영상 오버레이 — while the player's PiP is open: that window see-through with a copy of it under it minus the browser's bar (DWM thumbnail), opacity · click-through + the page's lock button, resized at 16:9 by the picture's edges, dragged by the video
+$OV_VER = 11   # 3: a newer bat replaces a running older overlay by itself · 4: parts (names, side by side) · 5: no terminal window (conhost --headless) · 6: negative x kept (no jump back to the middle) · width grows both sides · 7: place = centre, fitted to its monitor (4K · wide · dual) · 가로 폭 in % of the monitor · 정렬 · /frame (구역 표시) · 8: updates itself from music_front main (start · hourly) · 9: owner — only the page that turned it on is shown · 10: 영상 오버레이 — while the player's PiP is open: that window see-through with a copy of it under it minus the browser's bar (DWM thumbnail), opacity · click-through + the page's lock button, resized at 16:9 by the picture's edges, dragged by the video · 11: '앞에 있을 때만' (target) hides the 영상 오버레이 too
 # data folder overlay\: next to tools\ in the player repo; next to this file elsewhere (가사 오버레이 켜기.bat puts it in
 # %USERPROFILE%\MusicPlayerOverlay — play_engine.js ovBat), so a new version of this file keeps the settings
 $script:Root = if ((Split-Path -Leaf $PSScriptRoot) -eq 'tools') { Split-Path -Parent $PSScriptRoot } else { $PSScriptRoot }
@@ -423,6 +424,9 @@ function Test-ShowNow {
     if ($fg -eq $PID) { return $true }                              # 이 창을 잡아 옮기는 중
     (Get-PidName $fg) -eq $t
 }
+# 영상 오버레이 too (user request 2026-12-05: "앞에 있을 때만 보이기가 영상에도 적용되게") — the PiP window itself in front counts
+$script:pipHidden = $false
+function Test-ShowPip { (Test-ShowNow) -or $script:pipBar.ContainsKey([OvWin]::GetForegroundWindow()) }
 function Write-Programs {  # 창이 떠 있는 프로그램 목록 → 설정 창의 '붙일 프로그램' 고르기
     if ($Test -and -not $NowFile) { return }
     try {
@@ -710,7 +714,8 @@ function Step-Pip {
     $copy = $null
     foreach ($h in $found) {
         $ours = $on -and $script:pipBar.ContainsKey($h)
-        if ($ours) { [PipWin]::Look($h, 1, (Get-Through $h)); [PipWin]::Sizable($h, $false); $copy = $h } else { [PipWin]::Look($h, 255, $false); [PipWin]::Sizable($h, $true) }
+        if ($ours -and $script:pipHidden) { [PipWin]::Look($h, 1, $true); [PipWin]::Sizable($h, $false) }   # target not in front: no copy, clicks go through
+        elseif ($ours) { [PipWin]::Look($h, 1, (Get-Through $h)); [PipWin]::Sizable($h, $false); $copy = $h } else { [PipWin]::Look($h, 255, $false); [PipWin]::Sizable($h, $true) }
         [PipWin]::Crop($h, 0)   # a region of an older version
     }
     $script:copyFor = $copy
@@ -849,6 +854,7 @@ $timer.Add_Tick({
         $script:vtItem.Checked = [bool]$script:cfg.v_clickthrough; if (-not $Test) { Step-Pip }
     }
     if (-not $Test -and $script:tick % 4 -eq 0) { Step-Pip }   # 0.6 s: a new PiP window gets the 영상 오버레이 too
+    if (-not $Test -and $script:pip) { $ph = -not (Test-ShowPip); if ($ph -ne $script:pipHidden) { $script:pipHidden = $ph; Step-Pip } }
     Set-Frame   # the 설정 window stopped saying it's open (closed tab …): the line goes after 8 s
     $ed = Test-Editing
     if ($ed -ne $script:editing) { $script:editing = $ed; $redraw = $true }

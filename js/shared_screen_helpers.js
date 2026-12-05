@@ -361,7 +361,7 @@ async function openPlayerSettings(want = "") {  // want: the part to show (e.g. 
     <p class="muted">바탕이 투명한 가사 창 (어느 브라우저든) — 켜기·끄기는 가사 도구 줄의 [오버레이] 단추. 바꾼 모습은 맨 아래 미리보기에서 바로 보여요.</p>
     <label class="sel"${phoneUi ? " hidden" : ""}>이 프로그램이 앞에 있을 때만 보이기 <select data-k="target">
       <option value="">(늘 보임)</option>${opts.map(p => `<option value="${esc(p.exe)}">${esc(p.exe)}${p.title ? ` — ${esc(p.title)}` : ""}</option>`).join("")}</select>
-      <span class="muted">그 프로그램이 꺼져 있으면 늘 보임 · 목록은 오버레이가 켜져 있을 때 채워짐</span></label>
+      <span class="muted">영상 오버레이(PiP)도 같이 · 그 프로그램이 꺼져 있으면 늘 보임 · 목록은 오버레이가 켜져 있을 때 채워짐</span></label>
     <label class="inline"><input type="checkbox" data-k="clickthrough"> 클릭 통과 (가사를 눌러도 뒤 창으로 — 끄면 가사를 끌어 옮김)</label>
     <label class="inline"><input type="checkbox" data-k="info"> 곡 정보 줄 (제목 — 프로듀서 feat. 가수)</label>
     <label class="rng">글자 크기 <b data-v="size"></b><input type="range" min="6" max="30" step="1" data-k="size"></label>
@@ -374,7 +374,7 @@ async function openPlayerSettings(want = "") {  // want: the part to show (e.g. 
     <p class="muted">발음·번역 줄은 플레이어의 '발음'·'번역' 체크를 따릅니다.</p>
     <div class="row"><button data-act="reset">위치 처음으로 (화면 아래 가운데)</button></div>
     <div class="ovprev" data-ovprev aria-hidden="true"></div>`)}${vov ? sec("vov", `
-    <p class="muted">영상 위 <b>PiP</b> 단추로 창을 띄우면 켜져요 (끄려면 PiP 창을 닫아요). 창 맨 위 막대가 없어지고, 영상을 끌어서 옮겨요.</p>
+    <p class="muted">영상 위 <b>PiP</b> 단추로 창을 띄우면 켜져요 — 영상이 보일 때 [오버레이]를 켜도 같이 켜져요 (끄려면 PiP 창을 닫아요). 창 맨 위 막대가 없어지고, 영상을 끌어서 옮겨요.</p>
     <label class="rng">불투명도 <b data-v="v_opacity"></b><input type="range" min="10" max="100" step="5" data-k="v_opacity"></label>
     <label class="inline"><input type="checkbox" data-k="v_clickthrough"> 클릭 통과 (영상을 눌러도 뒤 창으로 — <b>Ctrl+Alt+P</b>로도 켜고 꺼요)</label>
     <p class="muted">가사 오버레이 프로그램이 켜져 있어야 돼요 (Windows).</p>`) : ""}${addon ? sec("addon", `
@@ -523,6 +523,8 @@ function bindOverlayPower(btn, label) {  // label: fixed text, on/off by color o
   };
   btn.onclick = async () => {
     if (starting) return;
+    // 켜기 with the video showing → its PiP (영상 오버레이) too, before any wait (user request 2026-12-05)
+    if (!on() && typeof SHELL !== "undefined" && SHELL.pipAlong) SHELL.pipAlong();
     const first = !LOCAL.ovOn;
     LOCAL.ovEnable();  // from now on this browser talks to the overlay (no folder picking — user request)
     await check();
