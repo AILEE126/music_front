@@ -35,17 +35,16 @@
      dropped at OFF / a new speed, so nothing scheduled sounds after it */
   let ac = null, out = null, timer = 0, next = 0, n = 0, on = false, playing = 0;
   const vol = () => store.get("run.vol", 60) / 100;
-  /* louder (user request 2026-12-06: "5배 크게 — 100인데도 노래랑 비슷해서 묻힘"): the old 50 ms sine at 0.6 → a square
-     wave (more energy at the same peak) at full scale, held 40 ms then fading by 90 ms — about 50× the energy (measured). Full scale is
-     the most a page can play, so the slider's 100% is now that */
+  /* the click as it was (user 2026-12-06: the square-wave try was rolled back — "볼륨만 5배 키우라고"); its loudness is
+     LOUD × the slider (out gain) */
+  const LOUD = 5;  // "5배 크게 — 100인데도 노래랑 비슷해서 묻힘" (user 2026-12-06)
   function click(at, hi) {
     const o = ac.createOscillator(), g = ac.createGain();
-    o.type = "square"; o.frequency.value = hi ? 1000 : 800;
+    o.frequency.value = hi ? 1100 : 850;
     g.gain.setValueAtTime(0.0001, at);
-    g.gain.exponentialRampToValueAtTime(1, at + 0.002);
-    g.gain.setValueAtTime(1, at + 0.04);
-    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.09);
-    o.connect(g).connect(out); o.start(at); o.stop(at + 0.1);
+    g.gain.exponentialRampToValueAtTime(0.6, at + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.05);
+    o.connect(g).connect(out); o.start(at); o.stop(at + 0.06);
   }
   function tick() {
     const step = 60 / bpm();
@@ -56,7 +55,7 @@
     ac = ac || new (window.AudioContext || window.webkitAudioContext)();
     ac.resume();
     if (out) out.disconnect();
-    out = ac.createGain(); out.gain.value = vol(); out.connect(ac.destination);
+    out = ac.createGain(); out.gain.value = vol() * LOUD; out.connect(ac.destination);
     next = ac.currentTime + 0.1; n = 0;
     clearInterval(timer); timer = setInterval(tick, 250); tick();
   }
@@ -97,7 +96,7 @@
   }
   $("runVol").addEventListener("input", e => {
     store.set("run.vol", +e.target.value); renderVol();
-    if (out) out.gain.setTargetAtTime(vol(), ac.currentTime, 0.02);
+    if (out) out.gain.setTargetAtTime(vol() * LOUD, ac.currentTime, 0.02);
   });
   $("runOn").addEventListener("click", () => { on = !on; render(); });
   dlg.addEventListener("toggle", () => { box.hidden = !shown(); render(); });
