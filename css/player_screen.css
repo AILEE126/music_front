@@ -1248,19 +1248,6 @@ body.m .mnav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;heig
 .msetdlg .mzoom b{flex:none;min-width:48px;text-align:right;font-variant-numeric:tabular-nums}
 .msetdlg .isnew:not([data-set]){margin-left:-8px;padding-left:5px;border-left:3px solid var(--err)}  /* a row added since last time */
 .msetdlg [data-set].isnew{box-shadow:inset 3px 0 0 var(--err)}
-.msetdlg .mrun{display:flex;flex-direction:column;gap:12px}
-.msetdlg .mrun[hidden]{display:none}
-.msetdlg .runrow{display:flex;gap:8px}
-.msetdlg .runrow label{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;font-size:13px}
-.msetdlg .runrow label span{color:var(--muted)}
-.msetdlg .runrow input{width:100%;min-width:0;text-align:right;font-size:15px}
-.msetdlg .runrow label b{font-weight:400;font-size:12px;color:var(--muted);text-align:right}
-.msetdlg .mrun input.calc{color:var(--accent)}  /* the value worked out from the other two */
-.msetdlg .runpre{display:flex;flex-direction:column;gap:6px}
-.msetdlg .runpre button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:7px 10px;text-align:left}
-.msetdlg .runpre button.on{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
-.msetdlg .runpre b{font-size:14px}
-.msetdlg .runpre small{font-size:12px;color:var(--muted)}
 .msetdlg .mrun .mzoom b{font-weight:400}
 .earsnooze{display:flex;align-items:center;gap:6px;margin-top:12px;font-size:13px;color:var(--muted)}
 /* 폰 (user request 2026-11-15 — phone only): the side panel keeps just the playlist (곡 검색 · 같이듣기 · 노래방 모드 are in the
@@ -1280,6 +1267,45 @@ body.m #karaDlg .knum{font-size:calc(22vw / var(--ui-zoom));line-height:1}
 body.m #karaDlg .kcover{width:auto;max-width:100%;height:min(calc(28vh / var(--ui-zoom)),calc(90vw / var(--ui-zoom) * 9 / 16));flex:none}
 body.m #karaDlg .knum.ask{font-size:18px;line-height:1.4}  /* '추첨을 누르세요' — plain size, only the number is big (user report) */
 body.m #karaDlg .dlgx{display:none}
+/* 액티비티 (user request 2026-12-06, running_mode.js): the phone's 노래방 page is 액티비티 — tabs 노래방 | 러닝 instead of its title;
+   a wide screen keeps the plain 노래방 window */
+#actTabs{display:none}
+body.m #karaDlg .khead{display:none}
+body.m #actTabs{display:flex;gap:6px;padding:10px 12px 0}
+#actTabs button{flex:1;padding:8px 0;font-size:15px}
+#actTabs button.on{border-color:var(--accent);background:var(--accent-soft);color:var(--text);font-weight:600}
+#karaDlg.act-run .kbody{display:none!important}
+#karaDlg:not(.act-run) .mrun{display:none!important}
+#karaDlg .mrun{display:flex;flex-direction:column;gap:12px;overflow-y:auto;text-align:left}
+#karaDlg .mrun[hidden]{display:none}
+.mrun .hint{margin:0}
+.mrun .runrow{display:flex;gap:8px}
+.mrun .runrow label{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;font-size:13px}
+.mrun .runrow label span{color:var(--muted)}
+.mrun .runrow input{width:100%;min-width:0;text-align:right;font-size:15px}
+.mrun .runrow label b{font-weight:400;font-size:12px;color:var(--muted);text-align:right}
+.mrun input.calc{color:var(--accent)}  /* the value worked out from the other two */
+.mrun .runpre{display:flex;flex-direction:column;gap:6px}
+.mrun .runpre button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:7px 10px;text-align:left}
+.mrun .runpre button.on{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.mrun .runpre b{font-size:14px}
+.mrun .runpre small{font-size:12px;color:var(--muted)}
+.mrun .rset{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px}
+.mrun .rset .onoff{flex:none}
+.mrun .rset .onoff .lb{min-width:44px}
+.mrun .rvol span{flex:none}
+.mrun .rvol input{flex:1;min-width:0}
+.mrun .rvol b{flex:none;min-width:48px;text-align:right;font-weight:400;font-variant-numeric:tabular-nums}
+.mrun .trsec{margin-top:6px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;font-weight:600;color:var(--muted)}
+.mrun .trstat{display:flex;gap:8px}
+.mrun .trstat div{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px}
+.mrun .trstat b{font-size:22px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mrun .trstat span{font-size:12px;color:var(--muted)}
+.mrun .trbtns{display:flex;gap:8px}
+.mrun .trbtns button{flex:1;padding:9px 0;font-size:15px}
+.mrun .trbtns #trReset{flex:none;padding:9px 16px}
+.mrun .trmap{flex:none;height:260px;border-radius:8px;overflow:hidden;background:var(--chip)}
+.mrun .trmap[hidden]{display:none}
 /* 같이듣기 · 설정 are pages too on the phone (user request 2026-11-15): body scrolls, no 닫기 — the bottom menu leaves them */
 body.m #listenDlg[open],body.m #mSetDlg[open]{display:flex;flex-direction:column}
 body.m #listenDlg .dlg-body,body.m #mSetDlg .dlg-body{flex:1;min-height:0;overflow-y:auto}

@@ -11,8 +11,9 @@ function applySimple() {
   document.body.classList.toggle("simple", SIMPLE);
   $("btnSimple").classList.toggle("on", SIMPLE); $("btnSimple").setAttribute("aria-pressed", SIMPLE);
   // 간단 (user request 2026-11-15): 노래방 · 노래방 모드 buttons off and icon only (CSS) — a mode left on is turned off · the filter folds
-  for (const b of [$("btnKara"), $("btnKaraMode"), document.querySelector('#mNav [data-nav="kara"]')]) if (b) b.disabled = SIMPLE;
-  if (SIMPLE && typeof KARA !== "undefined") { if (KARA.mode) KARA.setMode(false); if ($("karaDlg").open) $("karaDlg").close(); }
+  // the phone's 액티비티 stays (러닝 is there — running_mode.js keeps 노래방 off in it)
+  for (const b of [$("btnKara"), $("btnKaraMode")]) if (b) b.disabled = SIMPLE;
+  if (SIMPLE && typeof KARA !== "undefined") { if (KARA.mode) KARA.setMode(false); if ($("karaDlg").open && !$("karaDlg").classList.contains("act-run")) $("karaDlg").close(); }
   if (SIMPLE) plfFold = true;  // 간단 on folds it; 간단 off leaves it as it is
   renderPlFilter();
 }
@@ -82,11 +83,26 @@ const VID_F = f => { f = Math.min(.85, Math.max(.1, f)); document.documentElemen
     if (!drag) return;
     const d = drag; drag = null; tab.classList.remove("drag");
     if (d.moved) { if (d.f) store.set("videoH", d.f); return; }
-    if (!cancel) { VID.on = !VID.on; store.set("video", VID.on); showVideo(); }  // short click: fold / unfold
+    if (!cancel) vidToggle();  // short click: fold / unfold
   };
   tab.addEventListener("pointerup", e => end(e, false));
   tab.addEventListener("pointercancel", e => end(e, true));
-  tab.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); VID.on = !VID.on; store.set("video", VID.on); showVideo(); } });
+  tab.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); vidToggle(); } });
+}
+/* 러닝 거리 측정 중 (user request 2026-12-06): the video is folded when a run starts and opens only after a yes to the
+   battery warning (once per run); the run's end brings back what the user had (running_mode.js calls vidRun) */
+async function vidToggle() {
+  if (!VID.on && VID.run && !VID.runOk) {
+    if (!(await uiConfirm("러닝 거리 측정 중에는 영상을 열면 배터리 소모량이 늘 수 있습니다. 그래도 열까요?", "열기"))) return;
+    VID.runOk = true;
+  }
+  VID.on = !VID.on; store.set("video", VID.on); showVideo();
+}
+function vidRun(on) {
+  if (!!VID.run === on) return;
+  VID.run = on; VID.runOk = false;
+  VID.on = on ? false : store.get("video", false);  // folded without forgetting the user's choice
+  showVideo();
 }
 $("btnCmt").onclick = () => { audio.comments = !audio.comments; showVideo(); };
 /* SKIP (user request 2026-11-23, LOCAL only): the recommended playlists' front / end skip on or off — play_engine skipOf */

@@ -1,12 +1,13 @@
-/* 러닝 모드 (user request 2026-12-06): in the phone 설정 page, on the phone screen for every user (first admin only —
-   opened to everyone the same day).
+/* 러닝 모드 (user request 2026-12-06): on the phone screen for every user (first admin only — opened to everyone the same
+   day). First in 설정, moved the same day to 액티비티: the bottom menu's 노래방 became 액티비티, the 노래방 page with
+   tabs 노래방 | 러닝 on top (the last one picked opens again; 간단 = 노래방 off there, 러닝 only). Wide screen: 노래방 only.
    · 속도 (km/h) · 거리 (km) · 시간 (분): fill two → the third is worked out (the two typed last count; typing into the
      worked-out one makes it a typed one and the older typed one is worked out instead)
    · ON/OFF at the bottom: plays a running beat (steps per minute from the speed) — its own Web Audio clicks, so the song
      keeps playing as it is; 박자 소리 크기 sets the beat's own loudness (the song's volume stays)
    · 프리셋: 5 km paces from the user's list, each with its note — a pick sets 거리 5 km and the time, the speed follows */
 (() => {
-  const body = document.body, box = $("mRun"), dlg = $("mSetDlg");
+  const body = document.body, box = $("mRun"), dlg = $("karaDlg");
   const F = {speed: $("runSpeed"), dist: $("runDist"), time: $("runTime")};
   const shown = () => body.classList.contains("m");
   // [pace min/km, note] — 5 km each (user's list 2026-12-06)
@@ -98,6 +99,163 @@
   dlg.addEventListener("toggle", () => { box.hidden = !shown(); render(); });
   new MutationObserver(() => { if (on && !shown()) render(); }).observe(body, {attributes: true, attributeFilter: ["class"]});
 
+  /* 액티비티 tabs */
+  let tab = store.get("act.tab", "kara");
+  function renderTab() {
+    const simple = body.classList.contains("simple"), run = shown() && (tab === "run" || simple);
+    dlg.classList.toggle("act-run", run);
+    $("actTabs").querySelectorAll("button").forEach(b => b.classList.toggle("on", (b.dataset.act === "run") === run));
+    $("actTabs").querySelector('[data-act="kara"]').disabled = simple;
+  }
+  window.actOpen = () => {
+    renderTab();
+    if (dlg.classList.contains("act-run")) dlg.showModal(); else KARA.open();
+  };
+  $("actTabs").addEventListener("click", e => {
+    const b = e.target.closest("button[data-act]"); if (!b || b.disabled) return;
+    tab = b.dataset.act; store.set("act.tab", tab);
+    if (tab === "kara") KARA.open();  // counts the machines as when it opens
+    renderTab();
+  });
+  new MutationObserver(renderTab).observe(body, {attributes: true, attributeFilter: ["class"]});
+
+  /* 달린 거리 · 지도 경로 (user request 2026-12-06: "지금까지 몇m 뛰었는지 · gps 권한 써서라도 · 핸드폰 꺼진 상태에서도 ·
+     지도경로 · 발열 많이 안되게"). Phone app (build with run, info version 5): its RunService collects GPS fixes even with
+     the screen off; this page pulls them every 3 s only while the screen is on and the page is seen — nothing runs here
+     with the screen off. A plain browser: watchPosition, so only while the page is open with the screen on.
+     A fix counts when it is sure enough (≤ 25 m) and moved ≥ 5 m (standing still drifts) at under 36 km/h (jumps); 멈춤 →
+     다시 시작 starts a new piece of the route (no distance over the gap). Kept in the browser (`run.track`) — a reload
+     goes on with the same run. Map: Leaflet + OpenStreetMap tiles, loaded the first time the route is shown.
+     While measuring the video is folded (video_box.js vidRun — opening it asks first: battery). */
+  const TR = Object.assign({segs: [], dist: 0, ms: 0, on: false, since: 0, got: 0, last: null}, store.get("run.track", {}));
+  const LEAFLET = "https://unpkg.com/leaflet@1.9.4/dist/leaflet";
+  let trNat = null, trWatch = null, trTick = 0, trSaved = 0, trMap = null, trLines = null, trDot = null;
+  const nativeRun = async () => {
+    if (trNat === null) trNat = !!(APP.on && APP.native && +((await APP.native.info().catch(() => ({}))).version || 0) >= 5);
+    return trNat;
+  };
+  const trSave = (now = false) => { if (now || Date.now() - trSaved > 5000) { trSaved = Date.now(); store.set("run.track", TR); } };
+  function meters(a, b) {
+    const r = Math.PI / 180, x = (b[1] - a[1]) * r * Math.cos((a[0] + b[0]) / 2 * r), y = (b[0] - a[0]) * r;
+    return Math.hypot(x, y) * 6371000;
+  }
+  function addFix(t, lat, lon, acc) {
+    if (acc > 25) return;
+    const p = [+lat.toFixed(6), +lon.toFixed(6)];
+    if (!TR.segs.length) TR.segs.push([]);
+    const seg = TR.segs[TR.segs.length - 1];
+    if (TR.last && seg.length) {
+      const d = meters(TR.last, p), dt = (t - TR.last[2]) / 1000;
+      if (d < 5) return;
+      if (dt > 0 && d / dt > 10) return;
+      TR.dist += d;
+    }
+    seg.push(p); TR.last = [...p, t];
+  }
+  const elapsed = () => TR.ms + (TR.on ? Date.now() - TR.since : 0);
+  function trRender() {
+    const d = TR.dist, ms = elapsed(), sec = Math.floor(ms / 1000);
+    $("trDist").textContent = d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(2)} km`;
+    $("trTime").textContent = sec >= 3600 ? `${Math.floor(sec / 3600)}:${String(Math.floor(sec / 60) % 60).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`
+      : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    const pace = d > 50 ? ms / 60000 / (d / 1000) : 0;  // min/km
+    $("trPace").textContent = pace && pace < 60 ? `${mmss(pace)}/km` : "-";
+    $("trGo").textContent = TR.on ? "멈춤" : TR.segs.length ? "다시 시작" : "측정 시작";
+    $("trGo").classList.toggle("primary", !TR.on);
+    $("trReset").disabled = TR.on || !TR.segs.length;
+  }
+  const seen = () => dlg.open && dlg.classList.contains("act-run") && !document.hidden && !(APP.on && APP.screenOff);
+  async function trPull() {
+    if (!TR.on || !(await nativeRun())) return;
+    const r = await APP.native.runPoints({from: TR.got}).catch(() => null);
+    if (!r) return;
+    for (const [t, lat, lon, acc] of r.points) addFix(t, lat, lon, acc);
+    TR.got += r.points.length;
+    if (!r.on) { trStopClock(); $("trNote").textContent = "측정이 멈췄습니다 (휴대폰이 앱을 끔) — 다시 시작을 누르세요."; }
+    trSave();
+  }
+  function trLoop() {
+    clearInterval(trTick); trTick = 0;
+    if (!TR.on || !seen()) return;  // screen off / page not shown: nothing here — the app's service keeps collecting
+    let n = 0;
+    const step = async () => { if (n++ % 3 === 0) await trPull(); trRender(); trDraw(); };
+    trTick = setInterval(step, 1000); step();
+  }
+  function trStopClock() { if (TR.on) { TR.ms += Date.now() - TR.since; TR.on = false; } trSave(true); vidRun(false); }
+  async function trStart() {
+    const fresh = !TR.segs.length;
+    TR.segs.push([]); TR.last = null;
+    if (await nativeRun()) {
+      if (fresh) TR.got = 0;
+      const r = await APP.native.runStart({fresh}).catch(() => ({ok: false, why: "start"}));
+      if (!r.ok) {
+        TR.segs.pop();
+        return uiAlert(r.why === "perm" ? "위치 권한을 허용해야 거리를 잴 수 있습니다." : r.why === "gps" ? "휴대폰의 위치(GPS)를 켜 주세요." : "거리 측정을 시작하지 못했습니다.");
+      }
+      if (!fresh) TR.got = (await APP.native.runPoints({from: 0}).catch(() => ({points: []}))).points.length;  // the pause's fixes don't count
+      $("trNote").textContent = "화면을 꺼도 계속 잽니다 (알림에 '러닝 거리 측정 중').";
+    } else {
+      if (!navigator.geolocation) { TR.segs.pop(); return uiAlert("이 브라우저는 위치를 알 수 없습니다."); }
+      trWatch = navigator.geolocation.watchPosition(p => { addFix(p.timestamp, p.coords.latitude, p.coords.longitude, p.coords.accuracy); trSave(); },
+        e => { $("trNote").textContent = e.code === 1 ? "위치 권한을 허용해야 거리를 잴 수 있습니다." : "위치를 아직 못 찾았습니다 — 하늘이 보이는 곳에서 잠시 기다려 주세요."; },
+        {enableHighAccuracy: true, maximumAge: 0, timeout: 30000});
+      $("trNote").textContent = APP.on ? "이 앱 버전은 화면이 켜져 있을 때만 잽니다 — 새 앱을 설치하면 화면을 꺼도 잽니다." : "브라우저에서는 이 화면이 켜져 있을 때만 잽니다.";
+    }
+    TR.on = true; TR.since = Date.now(); trSave(true); vidRun(true);
+  }
+  async function trStop() {
+    if (await nativeRun()) { await trPull(); APP.native.runStop().catch(() => {}); }
+    if (trWatch !== null) { navigator.geolocation.clearWatch(trWatch); trWatch = null; }
+    trStopClock(); $("trNote").textContent = "";
+  }
+  /* the route on a map (Leaflet loaded once, when first shown) — redrawn only while it is seen */
+  async function trDraw() {
+    const has = TR.segs.some(s => s.length);
+    $("trMap").hidden = !has;
+    if (!has || !seen()) return;
+    if (!window.L) {
+      if (trDraw.loading) return;
+      trDraw.loading = true;
+      const css = document.createElement("link"); css.rel = "stylesheet"; css.href = LEAFLET + ".css"; document.head.appendChild(css);
+      const ok = await new Promise(res => { const s = document.createElement("script"); s.src = LEAFLET + ".js"; s.onload = () => res(true); s.onerror = () => { s.remove(); res(false); }; document.head.appendChild(s); });
+      trDraw.loading = false;
+      if (!ok) { $("trMap").textContent = "지도를 불러오지 못했습니다 (인터넷 확인) — 거리는 그대로 잽니다."; return; }
+    }
+    if (!trMap) {
+      trMap = L.map($("trMap"), {zoomControl: false, attributionControl: true});
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, attribution: "© OpenStreetMap"}).addTo(trMap);
+      trLines = L.polyline([], {color: "#ff5a36", weight: 5}).addTo(trMap);
+      trDot = L.circleMarker([0, 0], {radius: 6, color: "#fff", weight: 2, fillColor: "#ff5a36", fillOpacity: 1}).addTo(trMap);
+    }
+    trMap.invalidateSize();
+    const segs = TR.segs.filter(s => s.length), tail = segs[segs.length - 1], last = tail[tail.length - 1];
+    trLines.setLatLngs(segs); trDot.setLatLng(last);
+    if (TR.on) trMap.setView(last, trMap.getZoom() || 16);
+    else trMap.fitBounds(trLines.getBounds(), {padding: [20, 20], maxZoom: 17});
+  }
+  $("trGo").addEventListener("click", async () => {
+    $("trGo").disabled = true;
+    try { if (TR.on) await trStop(); else await trStart(); } finally { $("trGo").disabled = false; }
+    trRender(); trDraw(); trLoop();
+  });
+  $("trReset").addEventListener("click", async () => {
+    if (!(await uiConfirm("달린 거리 · 경로를 지울까요?", "지우기"))) return;
+    Object.assign(TR, {segs: [], dist: 0, ms: 0, on: false, since: 0, got: 0, last: null});
+    trSave(true); $("trNote").textContent = ""; trRender(); trDraw();
+  });
+  const trWake = () => { trLoop(); if (!TR.on) { trRender(); trDraw(); } };
+  dlg.addEventListener("toggle", trWake);
+  document.addEventListener("visibilitychange", trWake);
+  addEventListener("appscreen", trWake);
+  new MutationObserver(trWake).observe(dlg, {attributes: true, attributeFilter: ["class"]});
+  // a reload during a run: the app's service went on (pull the rest); a browser starts watching again
+  if (TR.on) vidRun(true);
+  if (TR.on) nativeRun().then(n => {
+    if (n) return APP.native.runPoints({from: 0}).then(r => { if (!r.on) trStopClock(); trRender(); trLoop(); }).catch(() => {});
+    TR.ms += Date.now() - TR.since; TR.on = false; TR.segs.length && trStart().then(() => { trRender(); trLoop(); });
+  });
+  trRender();
+
   for (const k in F) F[k].value = store.get("run." + k, "");
-  calc(); box.hidden = !shown(); renderVol(); render();
+  calc(); box.hidden = !shown(); renderVol(); render(); renderTab();
 })();

@@ -145,15 +145,15 @@ html[data-theme=light] .ovset .ovl:not([style*="--c:"]) .fill{color:#323238}
 .ovset .frow.isnew{margin-left:-8px;padding-left:5px;border-left:3px solid var(--err)}
 /* 설정 sliders (user request 2026-11-19): a thick rounded track filled up to the value, no visible knob (the thumb is a
    clear 14px hit area; --pf = 0…1, fillRange) */
-.ovset input[type=range],.msetdlg input[type=range]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;height:22px;margin:0;background:transparent;cursor:pointer;--pf:.5}
-.ovset input[type=range]::-webkit-slider-runnable-track,.msetdlg input[type=range]::-webkit-slider-runnable-track{height:14px;border-radius:7px;
+.ovset input[type=range],.msetdlg input[type=range],.mrun input[type=range]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;height:22px;margin:0;background:transparent;cursor:pointer;--pf:.5}
+.ovset input[type=range]::-webkit-slider-runnable-track,.msetdlg input[type=range],.mrun input[type=range]::-webkit-slider-runnable-track{height:14px;border-radius:7px;
   background:linear-gradient(to right,var(--accent) calc(100% * var(--pf)),color-mix(in srgb,var(--text) 14%,transparent) 0)}
-.ovset input[type=range]::-webkit-slider-thumb,.msetdlg input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin:0;border:0;background:transparent;box-shadow:none}
-.ovset input[type=range]:focus-visible,.msetdlg input[type=range]:focus-visible{outline:none}
-.ovset input[type=range]:focus-visible::-webkit-slider-runnable-track,.msetdlg input[type=range]:focus-visible::-webkit-slider-runnable-track{box-shadow:0 0 0 3px var(--accent-soft)}
-.ovset input[type=range]::-moz-range-track,.msetdlg input[type=range]::-moz-range-track{height:14px;border-radius:7px;background:color-mix(in srgb,var(--text) 14%,transparent)}
-.ovset input[type=range]::-moz-range-progress,.msetdlg input[type=range]::-moz-range-progress{height:14px;border-radius:7px;background:var(--accent)}
-.ovset input[type=range]::-moz-range-thumb,.msetdlg input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;background:transparent}
+.ovset input[type=range]::-webkit-slider-thumb,.msetdlg input[type=range],.mrun input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin:0;border:0;background:transparent;box-shadow:none}
+.ovset input[type=range]:focus-visible,.msetdlg input[type=range],.mrun input[type=range]:focus-visible{outline:none}
+.ovset input[type=range]:focus-visible::-webkit-slider-runnable-track,.msetdlg input[type=range],.mrun input[type=range]:focus-visible::-webkit-slider-runnable-track{box-shadow:0 0 0 3px var(--accent-soft)}
+.ovset input[type=range]::-moz-range-track,.msetdlg input[type=range],.mrun input[type=range]::-moz-range-track{height:14px;border-radius:7px;background:color-mix(in srgb,var(--text) 14%,transparent)}
+.ovset input[type=range]::-moz-range-progress,.msetdlg input[type=range],.mrun input[type=range]::-moz-range-progress{height:14px;border-radius:7px;background:var(--accent)}
+.ovset input[type=range]::-moz-range-thumb,.msetdlg input[type=range],.mrun input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;background:transparent}
 /* 오버레이 켜기/끄기 단추 (켜져 있으면 초록) */
 .ovpow{white-space:nowrap}
 .ovpow.on{color:var(--ok,#5ad08a);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ok,#5ad08a) 60%,transparent)}

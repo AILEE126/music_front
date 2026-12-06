@@ -171,12 +171,12 @@
     </div>
   </main>
 </div>
-<!-- 폰 아래 메뉴 (user request 2026-11-15, mobile_view.js): 재생목록 · 같이듣기 · 곡 검색 · 노래방 모드 · 설정 -->
+<!-- 폰 아래 메뉴 (user request 2026-11-15, mobile_view.js): 재생목록 · 같이듣기 · 곡 검색 · 액티비티 (노래방 · 러닝) · 설정 -->
 <nav class="mnav" id="mNav">
   <button data-nav="list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>재생목록</button>
   <button data-nav="listen"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/></svg><b class="nbadge" id="mLtBadge" hidden></b></span>같이듣기</button><!-- open rooms badge, like the web (user request 2026-11-15) -->
   <button data-nav="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>검색</button>
-  <button data-nav="kara"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>노래방</button>
+  <button data-nav="act"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>액티비티</button><!-- was 노래방: 노래방 · 러닝 inside (user request 2026-12-06) -->
   <button data-nav="set"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><b class="nbadge" id="mSetBadge" hidden></b></span>설정</button><!-- new settings count (user request 2026-11-19) -->
 </nav>
 <dialog id="mSetDlg" class="msetdlg"><!-- 폰 설정 (아래 메뉴 '설정', user request 2026-11-15) — mobile_view.js -->
@@ -191,20 +191,6 @@
     <div class="mset" data-nk="m.ear.unplugPause"><span>이어폰 해제 시 재생 중지</span><button type="button" class="onoff" data-ear="unplugPause"><span class="lb off">OFF</span><span class="lb on">ON</span></button></div>
     <div class="mset" data-nk="m.ear.ask"><span>이어폰이 없으면 재생 전에 물어보기</span><button type="button" class="onoff" data-ear="ask"><span class="lb off">OFF</span><span class="lb on">ON</span></button></div>
     <p class="hint" id="mSetEarNote" hidden>이어폰 연결은 폰 앱(새 버전)에서만 알 수 있습니다.</p>
-    <!-- 러닝 모드 (user request 2026-12-06): phone screen, every user — running_mode.js -->
-    <div id="mRun" class="mrun" hidden>
-      <div class="msetsec" data-nk="m.run">러닝 모드</div>
-      <div class="runrow"><!-- the three on one line (user request 2026-12-06) -->
-        <label><span>속도</span><input type="number" id="runSpeed" data-run="speed" inputmode="decimal" min="0" step="0.1"><b>km/h</b></label>
-        <label><span>거리</span><input type="number" id="runDist" data-run="dist" inputmode="decimal" min="0" step="0.1"><b>km</b></label>
-        <label><span>시간</span><input type="number" id="runTime" data-run="time" inputmode="decimal" min="0" step="1"><b>분</b></label>
-      </div>
-      <p class="hint" id="runNote">두 칸을 채우면 나머지 한 칸은 계산됩니다.</p>
-      <div class="runpre" id="runPre"></div><!-- 5km 페이스 프리셋 (user request 2026-12-06) -->
-
-      <label class="mset mzoom"><span>박자 소리 크기</span><input type="range" id="runVol" min="0" max="100" step="5" value="60"><b id="runVolVal">60%</b></label><!-- beat only, the song's volume stays (user request 2026-12-06) -->
-      <div class="mset"><span>러닝 박자</span><button type="button" class="onoff" id="runOn"><span class="lb off">OFF</span><span class="lb on">ON</span></button></div>
-    </div>
   </div>
 </dialog>
 <dialog id="earAskDlg" class="uidlg"><!-- 이어폰 없이 재생하기 전에 묻기 (user request 2026-11-15) — mobile_view.js -->
@@ -320,12 +306,32 @@
 </dialog>
 <dialog id="karaDlg"><!-- 노래방 번호 랜덤 추천 (user request 2026-11-15, karaoke_random.js) -->
   <div class="dlg-head khead hx">🎤 노래방 번호 랜덤 추천<button class="ib dlgx" id="karaClose" title="닫기 (Esc)" aria-label="닫기">✕</button></div>
-  <div class="dlg-body">
+  <!-- 액티비티 (user request 2026-12-06): on the phone this page is the bottom menu's 액티비티 — 노래방 | 러닝 (running_mode.js) -->
+  <div class="acttabs" id="actTabs"><button type="button" data-act="kara">🎤 노래방</button><button type="button" data-act="run">🏃 러닝</button></div>
+  <div class="dlg-body kbody">
     <div class="kmach" id="karaMachines"></div>
     <!-- options under the machines (user request 2026-11-15): on/off ones use the app's OFF | ON switch · 추첨 기록 is a button with a history icon -->
     <div class="kopts"><label class="kopt" title="곡 정보(썸네일 · 제목 · 작곡 · 노래) 보이기 / 숨기기 — 숨기면 번호만 크게"><span>곡 정보 보이기</span><button type="button" class="onoff" id="karaInfo"><span class="lb off">OFF</span><span class="lb on">ON</span></button></label><label class="kopt" title="켜면 2시간 동안 이미 나온 번호는 다시 안 나옴 (기기별)"><span>중복 방지 (2시간)</span><button type="button" class="onoff" id="karaNodup"><span class="lb off">OFF</span><span class="lb on">ON</span></button></label><label class="kopt" title="켜면 특정 기기에서만 선곡 가능한 곡(나무위키 ⓗ · ⓢ — 예: TJ 60시리즈부터 선곡 가능)은 추첨에서 빠짐"><span>구형 기기</span><button type="button" class="onoff" id="karaOld"><span class="lb off">OFF</span><span class="lb on">ON</span></button></label><button class="khist" id="karaHist" title="지난 추첨 기록 보기 · 초기화"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>추첨 기록</button></div>
     <div class="kshow" id="karaShow"><img class="kcover" id="karaCover" alt="" hidden><div class="knum" id="karaNum"></div><div class="ksong" id="karaSong" hidden></div><button class="kdraw" id="karaDraw">추첨</button><div class="kagain" id="karaAgain" hidden>가운데를 누르면 다시 추첨</div></div><!-- user request 2026-11-15: 추첨 button only for the first draw · after that a tap anywhere here draws again -->
     <p class="hint" id="karaNote"></p>
+  </div>
+  <!-- 러닝 (user request 2026-12-06): phone 액티비티 page only, every user — running_mode.js -->
+  <div class="dlg-body mrun" id="mRun" hidden>
+    <div class="runrow"><!-- the three on one line (user request 2026-12-06) -->
+      <label><span>속도</span><input type="number" id="runSpeed" data-run="speed" inputmode="decimal" min="0" step="0.1"><b>km/h</b></label>
+      <label><span>거리</span><input type="number" id="runDist" data-run="dist" inputmode="decimal" min="0" step="0.1"><b>km</b></label>
+      <label><span>시간</span><input type="number" id="runTime" data-run="time" inputmode="decimal" min="0" step="1"><b>분</b></label>
+    </div>
+    <p class="hint" id="runNote">두 칸을 채우면 나머지 한 칸은 계산됩니다.</p>
+    <div class="runpre" id="runPre"></div><!-- 5km 페이스 프리셋 (user request 2026-12-06) -->
+    <label class="rset rvol"><span>박자 소리 크기</span><input type="range" id="runVol" min="0" max="100" step="5" value="60"><b id="runVolVal">60%</b></label><!-- beat only, the song's volume stays (user request 2026-12-06) -->
+    <div class="rset"><span>러닝 박자</span><button type="button" class="onoff" id="runOn"><span class="lb off">OFF</span><span class="lb on">ON</span></button></div>
+    <!-- 달린 거리 · 지도 경로 (user request 2026-12-06): GPS — the phone app keeps measuring with the screen off -->
+    <div class="trsec">달린 거리</div>
+    <div class="trstat"><div><b id="trDist">0 m</b><span>거리</span></div><div><b id="trTime">0:00</b><span>시간</span></div><div><b id="trPace">-</b><span>페이스</span></div></div>
+    <div class="trbtns"><button type="button" class="primary" id="trGo">측정 시작</button><button type="button" id="trReset">초기화</button></div>
+    <p class="hint" id="trNote"></p>
+    <div class="trmap" id="trMap"></div>
   </div>
 </dialog>
 <dialog id="karaHistDlg"><!-- 추첨 기록 (user request 2026-11-15): past draws (15 rows, then scroll) · reset at the bottom (karaoke_random.js) -->

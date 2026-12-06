@@ -154,7 +154,7 @@
   /* 곡 검색 · 노래방 번호 추천 · 같이듣기 · 설정 open as pages on the phone (user request 2026-11-15): not modal, so the bottom
      menu stays usable under them (CSS: fixed, above the list, ending at the menu); a wide screen keeps the popups */
   // LOCAL mode: the 검색 item opens 곡 추가 (user request 2026-11-22)
-  const NAV_PAGE = {get search() { return ONLINE ? "searchDlg" : "addDlg"; }, kara: "karaDlg", listen: "listenDlg", set: "mSetDlg"};
+  const NAV_PAGE = {get search() { return ONLINE ? "searchDlg" : "addDlg"; }, act: "karaDlg", listen: "listenDlg", set: "mSetDlg"};
   const PAGES = ["searchDlg", "addDlg", "karaDlg", "listenDlg", "mSetDlg"];
   for (const id of PAGES) {
     const d = $(id), modal = d.showModal.bind(d);
@@ -174,13 +174,13 @@
     if (k === "list") { closePages(); return close(); }
     if (k === "listen") return $("btnListen").click();
     if (k === "search") return $("btnSearch").click();
-    if (k === "kara") return $("btnKara").click();  // opens the draw page as it was (노래방 모드 is on the playlist)
+    if (k === "act") return actOpen();  // 액티비티 (running_mode.js): the 노래방 draw page as it was · 러닝
     if (k === "set") $("mSetDlg").showModal();
   });
   /* 좌우로 밀어 메뉴 옮기기 (user request 2026-11-16): a sideways swipe goes to the next / previous bottom-menu item, in the
      menu's order (the player screen counts as 재생목록). Touch events, not pointer ones: they still end when the browser
      scrolls the list meanwhile. Not on inputs, sideways-scrolling rows or over a popup */
-  const NAV_ORDER = ["list", "listen", "search", "kara", "set"];
+  const NAV_ORDER = ["list", "listen", "search", "act", "set"];
   const sideScroll = el => {
     for (; el && el !== body; el = el.parentElement) {
       const ox = getComputedStyle(el).overflowX;
@@ -200,7 +200,7 @@
   const openPage = k => {  // like the menu button, but the old page stays until it has slid away
     if (k === "listen") return $("btnListen").click();
     if (k === "search") return $("btnSearch").click();
-    if (k === "kara") return $("btnKara").click();
+    if (k === "act") return actOpen();
     if (k === "set") $("mSetDlg").showModal();
   };
   let swipe = null;

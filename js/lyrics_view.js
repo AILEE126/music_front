@@ -612,7 +612,7 @@ function startEdit() {
 function stopEdit() {
   if (editBase && song) song.groups = editBase;
   editing = false; editTimes = null; editOk = null; editBase = editStart = null; parting = null; lyrEdit = -1; editSel = null; editHist = []; editAt = -1; SHELL.editing = false;
-  if (editFoldedVid) { editFoldedVid = false; VID.on = true; showVideo(); }
+  if (editFoldedVid) { editFoldedVid = false; VID.on = !VID.run; showVideo(); }  // 러닝 측정 중이면 접힌 채 (video_box.js vidRun)
   if (editFoldedBar) { editFoldedBar = false; applyBar(false); }
   $("editbar").classList.remove("show", "sync"); $("partNew").hidden = true;
   for (const id of ["btnEdit", "btnParts", "btnLyrEdit"]) $(id).classList.remove("on");
