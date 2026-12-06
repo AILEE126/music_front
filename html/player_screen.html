@@ -191,6 +191,20 @@
     <div class="mset" data-nk="m.ear.unplugPause"><span>이어폰 해제 시 재생 중지</span><button type="button" class="onoff" data-ear="unplugPause"><span class="lb off">OFF</span><span class="lb on">ON</span></button></div>
     <div class="mset" data-nk="m.ear.ask"><span>이어폰이 없으면 재생 전에 물어보기</span><button type="button" class="onoff" data-ear="ask"><span class="lb off">OFF</span><span class="lb on">ON</span></button></div>
     <p class="hint" id="mSetEarNote" hidden>이어폰 연결은 폰 앱(새 버전)에서만 알 수 있습니다.</p>
+    <!-- 러닝 모드 (user request 2026-12-06): phone screen, every user — running_mode.js -->
+    <div id="mRun" class="mrun" hidden>
+      <div class="msetsec" data-nk="m.run">러닝 모드</div>
+      <div class="runrow"><!-- the three on one line (user request 2026-12-06) -->
+        <label><span>속도</span><input type="number" id="runSpeed" data-run="speed" inputmode="decimal" min="0" step="0.1"><b>km/h</b></label>
+        <label><span>거리</span><input type="number" id="runDist" data-run="dist" inputmode="decimal" min="0" step="0.1"><b>km</b></label>
+        <label><span>시간</span><input type="number" id="runTime" data-run="time" inputmode="decimal" min="0" step="1"><b>분</b></label>
+      </div>
+      <p class="hint" id="runNote">두 칸을 채우면 나머지 한 칸은 계산됩니다.</p>
+      <div class="runpre" id="runPre"></div><!-- 5km 페이스 프리셋 (user request 2026-12-06) -->
+
+      <label class="mset mzoom"><span>박자 소리 크기</span><input type="range" id="runVol" min="0" max="100" step="5" value="60"><b id="runVolVal">60%</b></label><!-- beat only, the song's volume stays (user request 2026-12-06) -->
+      <div class="mset"><span>러닝 박자</span><button type="button" class="onoff" id="runOn"><span class="lb off">OFF</span><span class="lb on">ON</span></button></div>
+    </div>
   </div>
 </dialog>
 <dialog id="earAskDlg" class="uidlg"><!-- 이어폰 없이 재생하기 전에 묻기 (user request 2026-11-15) — mobile_view.js -->
@@ -349,6 +363,7 @@ const STORE_PREFIX = "player.";  // 브라우저 저장값 이름 앞머리
 <script src="../js/admin_tools.js"></script><!-- 관리자 기능 (2026-11-20): write token only -->
 <script src="../js/player_start.js"></script>
 <script src="../js/mobile_view.js"></script>
+<script src="../js/running_mode.js"></script><!-- 러닝 모드 (2026-12-06): phone + admin only -->
 <script src="../js/listen_together.js"></script>
 <script src="../js/karaoke_random.js"></script>
 <script src="../js/rhythm_game.js"></script><!-- 리듬게임 (2026-11-26) -->

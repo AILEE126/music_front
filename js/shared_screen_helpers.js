@@ -262,7 +262,7 @@ function renderVolume(btn, range, audio) {
 const SET_KEYS = {
   ov: ["ov.lead", "ov.target", "ov.clickthrough", "ov.info", "ov.size", "ov.info_size", "ov.outline", "ov.opacity", "ov.width_pct", "ov.align", "ov.reset"],  // ov.width_pct: 가로 폭 became % (2026-11-20)
   font: ["font.ja", "font.etc", "font.bold_ja", "font.bold_etc"],
-  m: ["m.report", "m.overlay", "m.zoom", "m.ear.connectPlay", "m.ear.unplugPause", "m.ear.ask"],
+  m: ["m.report", "m.overlay", "m.zoom", "m.ear.connectPlay", "m.ear.unplugPause", "m.ear.ask", "m.run"],  // m.run: 러닝 모드 (2026-12-06)
   play: ["play.fadein", "play.fadeout"],  // ⚙ › 재생 (2026-11-19)
   vov: ["vo.v_opacity", "vo.v_clickthrough"],  // ⚙ › 영상 오버레이 (2026-11-28, PC player only)
   addon: ["addon.get"],  // ⚙ › 추가기능 (2026-11-19, PC only)

@@ -1114,10 +1114,17 @@ body.simple #lyrics .vcm{background:none;-webkit-text-fill-color:currentColor}
 /* 새 버전 알림 (version_check.js) */
 #vcNotice,#vcApp{position:fixed;inset:auto 16px 16px auto;margin:0;max-width:min(420px,calc(100vw - 32px));padding:12px 14px;border:1px solid var(--accent);border-radius:10px;
   background:var(--card);color:var(--text);box-shadow:0 10px 30px rgb(0 0 0 / .45);display:flex;flex-direction:column;gap:8px;font-size:13px;line-height:1.5}
-#vcNotice:not(:popover-open):not(.vc-fallback),#vcApp:not(:popover-open):not(.vc-fallback){display:none}
-#vcNotice.vc-fallback,#vcApp.vc-fallback{z-index:1000}
+#vcNotice:not(:popover-open):not(.vc-fallback){display:none}
+#vcNotice.vc-fallback{z-index:1000}
 #vcNotice .vc-btns,#vcApp .vc-btns{display:flex;gap:8px;justify-content:flex-end}
 #vcNotice button,#vcApp button{white-space:nowrap}
+/* 앱 업데이트: full screen, blocks the app until installed */
+#vcApp{inset:0;max-width:none;max-height:none;width:auto;height:auto;padding:16px;border:0;border-radius:0;background:rgb(0 0 0 / .75);box-shadow:none;align-items:center;justify-content:center}
+#vcApp:not([open]){display:none}
+#vcApp::backdrop{background:transparent}
+#vcApp .vc-card{max-width:min(420px,100%);padding:16px;border:1px solid var(--accent);border-radius:10px;background:var(--card);display:flex;flex-direction:column;gap:10px;font-size:14px}
+#vcApp .vc-btns{justify-content:stretch}
+#vcApp .vc-btns button{flex:1;padding:10px}
 #vcNotice .vc-gif{width:100%;max-height:200px;object-fit:contain;border-radius:6px;background:#000}
 body.simple #vcNotice .vc-gif{display:none}  /* 간단 mode: no meme clip (user request) */
 
@@ -1241,6 +1248,20 @@ body.m .mnav{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;heig
 .msetdlg .mzoom b{flex:none;min-width:48px;text-align:right;font-variant-numeric:tabular-nums}
 .msetdlg .isnew:not([data-set]){margin-left:-8px;padding-left:5px;border-left:3px solid var(--err)}  /* a row added since last time */
 .msetdlg [data-set].isnew{box-shadow:inset 3px 0 0 var(--err)}
+.msetdlg .mrun{display:flex;flex-direction:column;gap:12px}
+.msetdlg .mrun[hidden]{display:none}
+.msetdlg .runrow{display:flex;gap:8px}
+.msetdlg .runrow label{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;font-size:13px}
+.msetdlg .runrow label span{color:var(--muted)}
+.msetdlg .runrow input{width:100%;min-width:0;text-align:right;font-size:15px}
+.msetdlg .runrow label b{font-weight:400;font-size:12px;color:var(--muted);text-align:right}
+.msetdlg .mrun input.calc{color:var(--accent)}  /* the value worked out from the other two */
+.msetdlg .runpre{display:flex;flex-direction:column;gap:6px}
+.msetdlg .runpre button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:7px 10px;text-align:left}
+.msetdlg .runpre button.on{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.msetdlg .runpre b{font-size:14px}
+.msetdlg .runpre small{font-size:12px;color:var(--muted)}
+.msetdlg .mrun .mzoom b{font-weight:400}
 .earsnooze{display:flex;align-items:center;gap:6px;margin-top:12px;font-size:13px;color:var(--muted)}
 /* 폰 (user request 2026-11-15 — phone only): the side panel keeps just the playlist (곡 검색 · 같이듣기 · 노래방 모드 are in the
    bottom menu, the rest in 설정); 곡 검색 and 노래방 번호 추천 open as full pages, not popups */
