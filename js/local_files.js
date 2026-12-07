@@ -108,7 +108,17 @@ const LOCAL = {
       const b = await fetch(`${GH_API}/repos/${repo}/branches/${DATA_BRANCH}`, {headers: {Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json"}, cache: "no-store"});
       if (b.status === 404) ref = info.default_branch || "main";
     } catch (e) {}
-    this.gh = {repo, token, ref, write: !!(info.permissions || {}).push};
+    // can this token write? The repo's 'permissions' are its maker's (the owner → always push), not the token's (found
+    // 2026-12-08: a Contents read-only token counted as write) → try a write: an empty blob, tied to nothing
+    let write = false;
+    if ((info.permissions || {}).push) {
+      try {
+        const w = await fetch(`${GH_API}/repos/${repo}/git/blobs`, {method: "POST", cache: "no-store", body: JSON.stringify({content: "", encoding: "utf-8"}),
+          headers: {Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json"}});
+        write = w.status === 201;
+      } catch (e) {}
+    }
+    this.gh = {repo, token, ref, write};
     this.dir = null; this.base = DATA_REPO_DIR;
     if (remember) store.set("gh", {repo, token});
   },

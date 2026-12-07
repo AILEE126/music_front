@@ -34,6 +34,7 @@ const PL = {
     if (!ONLINE) return;  // LOCAL's queue (유튜브 재생목록 · mp3) is not the saved playlist — never written over it
     const q = SHELL.queue.map(qPack);
     PL_DB("put", PL_KEY, q).then(() => store.set(PL_KEY, null), () => store.set(PL_KEY, q));
+    if (typeof ACC !== "undefined") ACC.plPush(q);  // the account keeps it too (account_sync.js, 2026-12-08)
     clearTimeout(this._snapT);
     this._snapT = setTimeout(() => PL_DB("put", PL_SNAP, {n: SHELL.queue.length, items: SHELL.queue.slice(0, PL_SNAP_MAX).map(plStrip)}).catch(() => {}), 1500);
   },
@@ -168,6 +169,8 @@ renderSearchBtn();  // before the library is in
 function renderOnOff() { $("btnSkip").hidden = ONLINE; $("onOff").classList.toggle("on", ONLINE); $("onOff").setAttribute("aria-pressed", ONLINE); renderOffBar(); renderSearchBtn(); }
 $("onOff").addEventListener("click", async () => {
   if (ONLINE && OFFSRC === "dir" && mp3Blocked()) return;  // LOCAL would open the mp3 folder's list
+  // 로그인 없이 (2026-12-08): SERVER needs the login
+  if (!ONLINE && !LOCAL.ready) { if (await uiConfirm("SERVER 곡 목록은 로그인해야 들을 수 있어요. 깃허브로 로그인할까요?", "로그인")) ACC.login(); return; }
   ONLINE = !ONLINE; store.set("online", ONLINE);
   for (const d of ["searchDlg", "addDlg"]) if ($(d).open) $(d).close();  // the 검색 / 곡 추가 window of the other mode
   if (ONLINE && (!SHELL.queue.length || SHELL.queue.some(it => it.site !== "stream" || it.offyt))) { SHELL.setQueue(await PL.restore()); SHELL.plan(SHELL.now); }  // back from the mp3 folder's list

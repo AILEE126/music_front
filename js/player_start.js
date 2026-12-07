@@ -14,6 +14,11 @@ LOCAL.progress = showLoad;
 function renderHello() {
   const h = $("hello"), who = String(store.get("reportWho", "") || "").trim();
   if (!h) return;
+  if (ACC.guest) {  // 로그인 없이: the greeting is the way to log in (user request 2026-12-08)
+    h.hidden = false; h.classList.add("edit"); h.classList.remove("colored");
+    h.innerHTML = '<span class="l1">깃허브로 로그인</span>'; h.title = "로그인하면 SERVER 곡 목록 · 재생목록 · 설정이 계정에 저장됩니다";
+    return;
+  }
   h.hidden = !who || !LOCAL.ready;
   // ✎ mirrored (css): the nickname can be changed — by everyone, read-only tokens too (user request 2026-11-17)
   // one line (user request 2026-11-18): '노인 <닉네임> ✎' — a long nickname is cut, the theme button never wraps
@@ -28,18 +33,22 @@ function renderHello() {
 }
 /* nickname + 대표색상 dialog (opened from the greeting) */
 function editMe() {
+  if (ACC.guest) return ACC.login();
   const d = document.createElement("dialog");
   d.className = "uidlg medlg";
+  // + the logged-in GitHub account and 로그아웃 (user request 2026-12-08)
   d.innerHTML = `<div class="dlg-body"><label class="ghform ghfield"><span class="ghlab">닉네임</span><input type="text" id="meWho" maxlength="8" autocomplete="off" spellcheck="false"></label>
-      <div class="ghform ghfield"><span class="ghlab">대표색상</span><span id="meClr"></span></div></div>
+      <div class="ghform ghfield"><span class="ghlab">대표색상</span><span id="meClr"></span></div>
+      ${ACC.me ? `<div class="ghform ghfield"><span class="ghlab">계정</span><span>${esc(ACC.me.login)} · ${esc(ACC.me.perm)}${ACC.me.status === "wait" ? " (승인 대기)" : ""}</span><button data-v="out" title="이 기기에서 로그아웃 (계정에 저장된 것은 그대로)">로그아웃</button></div>` : ""}</div>
     <div class="dlg-foot"><button data-v="0">취소</button><button class="primary" data-v="1">확인</button></div>`;
   const who = d.querySelector("#meWho"), cf = colorField(store.get("myColor", ""));
   d.querySelector("#meClr").replaceWith(cf.el);
   who.value = store.get("reportWho", "");
   who.addEventListener("keydown", e => { if (e.key === "Enter" && who.value.trim()) d.close("1"); });
-  d.addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (b && (b.dataset.v === "0" || who.value.trim())) d.close(b.dataset.v); });
-  d.addEventListener("close", () => {
+  d.addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (b && (b.dataset.v !== "1" || who.value.trim())) d.close(b.dataset.v); });
+  d.addEventListener("close", async () => {
     d.remove();
+    if (d.returnValue === "out" && await uiConfirm("로그아웃할까요? 이 기기에서만 나가고, 계정에 저장된 재생목록 · 설정은 그대로입니다.")) return ACC.logout();
     if (d.returnValue !== "1") return;
     const nm = who.value.trim().slice(0, 40), nameChanged = nm !== store.get("reportWho", "");
     store.set("reportWho", nm); store.set("myColor", cf.value);
@@ -77,21 +86,107 @@ async function offlineOpened() {
   await loadRest();
   qRestoreAfterReload(rit && it === rit ? rit : null);  // after an update reload: the queue as it was
 }
+const DATA_REPO = "AILEE126/music_backend";
 async function offlineIntro() {
   const gh = LOCAL.savedGitHub(), dev = await LOCAL.devToken();
   showLoad("여는 중…");
   // localhost: this PC's 관리자 token, as if typed (local_files.js devToken) — not kept in the browser
   if (dev) { try { await LOCAL.useGitHub(dev.repo, dev.token, false); return offlineOpened(); } catch (e) { return offlineDialog(e.message); } }
-  // kept in this browser again (user request 2026-11-17 — typing it at every start was too much): opens at once with the
-  // nickname kept too; an expired token → the dialog with the reason
-  if (gh && gh.token && store.get("reportWho", "")) {
-    try { await LOCAL.useGitHub(gh.repo, gh.token, false); return offlineOpened(); } catch (e) { return offlineDialog(e.message); }
+  // 깃허브 로그인 (user request 2026-12-08 — replaces typing a token): the login Worker gives the token of this account
+  ACC.takeHash();
+  if (ACC.session && !APP.on) {
+    try {
+      await ACC.start();  // this account's settings · playlist → this browser (may reload once)
+      if (!ACC.me.token) throw new Error("이 계정의 권한에 쓸 토큰이 아직 없어요. 관리자에게 알려 주세요.");
+      await LOCAL.useGitHub((gh && gh.repo) || DATA_REPO, ACC.me.token, false);
+    } catch (e) { return offlineDialog(e.message); }
+    store.set("gh", null);  // the typed token is no longer used
+    await askMe();
+    // 승인 대기 (user request 2026-12-08): in, read-only — told once per tab
+    if (ACC.me.status === "wait" && !sessionStorage.getItem("acc.waitSeen")) {
+      sessionStorage.setItem("acc.waitSeen", "1");
+      uiAlert("관리자 승인을 기다리는 중이에요. 그동안은 듣기만 할 수 있어요 (읽기 전용). 승인되면 다음에 들어올 때부터 권한이 바뀌어요.");
+    }
+    return offlineOpened();
   }
   const saved = await LOCAL.saved();  // 브라우저 저장소를 못 쓰면 없음
   if (saved) {  // 지난번 폴더: 권한이 남아 있으면 바로 (없으면 팝업의 단추를 한 번 눌러 허락 — 브라우저가 누를 때만 물어볼 수 있음)
     try { await LOCAL.reopen(saved, false); return offlineOpened(); } catch (e) {}
   }
+  // phone app: no login there yet (needs a deep link back into the app) — the typed token as before
+  if (APP.on && gh && gh.token && store.get("reportWho", "")) {
+    try { await LOCAL.useGitHub(gh.repo, gh.token, false); return offlineOpened(); } catch (e) { return tokenDialog(e.message); }
+  }
   offlineDialog();
+}
+/* after logging in: 닉네임 (asked once, then kept with the account — user 2026-12-08: entered at entry as before) and, for a
+   read-only account, the 1차 지인's registered nickname (the old rule, user request 2026-11-17) */
+async function askMe() {
+  const needVia = !LOCAL.gh.write && !store.get("ghVia", "");
+  if (store.get("reportWho", "") && !needVia) return;
+  const d = document.createElement("dialog");
+  d.className = "uidlg offdlg";
+  d.innerHTML = `<div class="dlg-body"><b>${esc(ACC.me.login)} 님, 처음 오셨네요</b>
+      <label class="ghform ghfield"><span class="ghlab"><span class="ltreq">*</span>닉네임</span><input type="text" id="ghWho" maxlength="8" autocomplete="off" spellcheck="false"></label>
+      <div class="ghform ghfield"><span class="ghlab">대표색상</span><span id="ghClr"></span></div>
+      <label class="ghform ghfield"${needVia ? "" : " hidden"}><span class="ghlab"><span class="ltreq">*</span>소개받은 닉네임</span><input type="text" id="ghVia" placeholder="소개해 준 사람의 닉네임" maxlength="8" autocomplete="off" spellcheck="false"></label>
+      <div class="ghform ghbtns"><button class="primary" id="ghOpen">시작</button></div>
+    <div class="offerr" id="offErr"></div></div>`;
+  const q = sel => d.querySelector(sel), clr = colorField(store.get("myColor", ""));
+  q("#ghClr").replaceWith(clr.el);
+  q("#ghWho").value = store.get("reportWho", "");
+  d.addEventListener("cancel", e => e.preventDefault());
+  document.body.appendChild(d);
+  d.showModal();
+  q(needVia && q("#ghWho").value ? "#ghVia" : "#ghWho").focus();
+  await new Promise(done => {
+    q("#ghOpen").onclick = async () => {
+      const who = q("#ghWho").value.trim(), via = q("#ghVia").value.trim(), err = m => { q("#offErr").textContent = m; };
+      if (!who) { q("#ghWho").focus(); return err("닉네임을 넣어 주세요."); }
+      if (needVia) {
+        let ok = false;
+        try { ok = !!via && await LOCAL.userExists(via); } catch (e) {}
+        if (!ok) { q("#ghVia").focus(); return err(via ? `'${via}' 은(는) 등록된 닉네임이 아닙니다 — 소개해 준 사람의 닉네임을 넣어 주세요.` : "소개받은 닉네임을 넣어 주세요."); }
+        store.set("ghVia", via.slice(0, 40));
+      }
+      store.set("reportWho", who.slice(0, 40)); store.set("myColor", clr.value);
+      d.close(); d.remove(); done();
+    };
+    d.querySelectorAll("input").forEach(i => { i.onkeydown = e => { if (e.key === "Enter") q("#ghOpen").click(); }; });
+  });
+}
+/* 로그인 없이 (mp3 만 — user request 2026-12-08): LOCAL mode only (mp3 folder · YouTube playlists), no song list from the
+   server, nothing kept on the server; the greeting offers the login */
+async function guestOpened() {
+  ACC.guest = true;
+  ONLINE = false;  // not remembered: logging in later opens as before
+  renderHello();
+  fontApply();
+  setNewInit();
+  $("libInfo").textContent = "";
+  renderOnOff(); renderList();
+}
+/* 입장 창 (user request 2026-12-08): 깃허브로 로그인 · 로그인 없이 (mp3 만). Can't be closed. */
+function offlineDialog(err = "") {
+  if (APP.on) return tokenDialog(err);  // the app has no login yet
+  if (!VDB.idx) $("libInfo").textContent = "";
+  document.querySelector("dialog.offdlg")?.remove();
+  const d = document.createElement("dialog");
+  d.className = "uidlg offdlg";
+  d.innerHTML = `<div class="dlg-body"><b>사이버노인정에 오신 걸 환영해요</b>
+      <div class="ghform ghbtns"><button class="primary" id="ghLogin">깃허브로 로그인</button></div>
+      <div class="ghmade">재생목록 · 설정이 계정에 저장돼서 다른 기기에서도 그대로예요.</div>
+      <div class="ghform ghbtns"><button id="ghGuest">로그인 없이 (mp3만)</button></div>
+      <div class="ghmade">내 mp3 폴더 · 유튜브 재생목록만 들을 수 있어요. 재생목록은 이 브라우저에만 남아서, 기기를 바꾸거나 기록을 지우면 사라져요.</div>
+    <div class="offerr" id="offErr"></div></div>`;
+  d.querySelector("#offErr").textContent = err;
+  let done = false;
+  d.addEventListener("cancel", e => e.preventDefault());  // no Esc
+  d.addEventListener("close", () => { if (!done) d.showModal(); });
+  d.querySelector("#ghLogin").onclick = () => { d.querySelectorAll("button").forEach(b => b.disabled = true); ACC.login(); };
+  d.querySelector("#ghGuest").onclick = () => { done = true; d.close(); d.remove(); guestOpened(); };
+  document.body.appendChild(d);
+  d.showModal();
 }
 /* 처음 화면: 깃허브 토큰 입력만 (user request — repo field, Server\data folder and mp3-folder choices removed;
    offline mp3 folder is connected from the list after switching to offline). Repo = last one used or the default.
@@ -99,7 +194,8 @@ async function offlineIntro() {
 /* 마지막 토큰 생성 (user request 2026-11-17) — shown in the entry dialog. Kept here because the player can't read our data before a
    token opens it; the newest 생성 시간 in 음원 관리 › 토큰 관리 is the value to put here */
 const TOKEN_MADE = "2026-11-16 14:00";
-async function offlineDialog(err = "") {
+// phone app only since the GitHub login (2026-12-08) — until the app can take the login back through a deep link
+async function tokenDialog(err = "") {
   if (!VDB.idx) $("libInfo").textContent = "";
   const gh = LOCAL.savedGitHub(), repo = (gh || {}).repo || "AILEE126/music_backend";
   document.querySelector("dialog.offdlg")?.remove();
