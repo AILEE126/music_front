@@ -31,6 +31,9 @@ up({ev: "ext", v: EXT});
 const start = +q.get("start") || 0, startMuted = q.get("mute") === "1", startVol = q.has("vol") ? +q.get("vol") : 100;
 let rate = +q.get("rate") || 1;  // 배속 — kept across "load" (the parent sends it again when it changes)
 const extRate = () => EXT >= 2 ? rate : 1;  // players only the extension can speed up
+// YouTube's own rate: 0.05 steps, rounded down (0.97 → 0.95 · 1.03 → 1) — a finer rate (러닝 박자, 2026-12-07) is set on the video
+// by the extension / app script (toFrame); checked against this, or the two would keep setting it back
+const ytRate = r => Math.floor(r * 20 + 1e-6) / 20;
 let fx = {};  // 키 · 소리 크기 — kept across "load" like rate
 let FR = null;  // the site's player frame: {el: () => iframe, origin}
 const toFrame = () => { try { const f = FR && FR.el(); if (f) f.contentWindow.postMessage({mpx: 1, rate: extRate(), ...fx}, FR.origin); } catch (e) {} };
@@ -69,7 +72,7 @@ if (q.get("yt")) {
             const off = () => { try { y.unloadModule("captions"); } catch (x) {} };
             off(); setTimeout(off, 1000); setTimeout(off, 3000);
           }
-          if (e.data === 1 && y.getPlaybackRate() !== rate) y.setPlaybackRate(rate);  // a loaded video starts at 1
+          if (e.data === 1 && Math.abs(y.getPlaybackRate() - ytRate(rate)) > 0.001) y.setPlaybackRate(rate);  // a loaded video starts at 1
           up({ev: "state", s: STATE[e.data] || "buffering"});
         },
         onError: e => {  // 2·5·100·101·150: 없는 영상·퍼가기 금지 등
@@ -102,7 +105,7 @@ if (q.get("yt")) {
         if (want && (y.getVideoData() || {}).video_id === want && y.getDuration() > 0) { want = ""; up({ev: "ready", d: y.getDuration()}); }
         // 배속: a video loaded by "load" starts at 1 again and the state event that set it back doesn't come while folded
         // (user report 2026-11-20: OPEN CHANNEL 2x!! played at 1×) → checked here while it plays
-        if (rate !== 1 && y.getPlayerState() === 1 && y.getPlaybackRate() !== rate) y.setPlaybackRate(rate);
+        if (rate !== 1 && y.getPlayerState() === 1 && Math.abs(y.getPlaybackRate() - ytRate(rate)) > 0.001) y.setPlaybackRate(rate);
         up({ev: "time", t: y.getCurrentTime(), d: y.getDuration()});
       } catch (e) {}
     }, 250);

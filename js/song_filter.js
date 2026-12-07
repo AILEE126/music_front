@@ -261,6 +261,7 @@ const FKIND = {
   tag: ["태그", (it, v) => (it.tags || []).includes(v)],
   cat: ["나무위키", (it, v) => (it.categories || []).includes(v)],
   year: ["년도", (it, v) => it._year === v],
+  bpm: ["BPM", (it, v) => bpmVals(it.bpm).includes(v)],  // user request 2026-12-07 (러닝 박자에 맞는 곡)
   state: ["상태", (it, v) => v.startsWith("src:") ? it.lyrics === v.slice(4)
     : v === "lyrics" ? songHasLyr(it) : v === "nolyrics" ? !songHasLyr(it) : v === "parts" ? songLy(it) === "parts"
     : songSyncState(it) === (v === "need" ? "none" : v)],
@@ -275,17 +276,30 @@ const firstV = c => Array.isArray(c.v) ? c.v[0] || "" : c.v;
 const chipKind = c => c.k === "tag" && tagGroupOf(firstV(c)) || FKIND[c.k][0];
 /* 곡 조건의 값(VocaDB 번호) → 제목 — 플레이어가 우리 DB 로 정함 (player_screen.js) */
 var songTitleOf = v => v;
-const oneLabel = (k, v) => k === "same_cut" ? `상위 ${v}곡` : k === "vcount" ? vcountLabel(v) : k === "song" ? songTitleOf(v) : k === "flag" || k === "ver" || k === "file" || k === "report" || k === "vkind" || k === "same_sort" ? v : k === "tag" ? v : k === "year" ? v + "년" : k === "state" ? STATES[v] || v
+const oneLabel = (k, v) => k === "same_cut" ? `상위 ${v}곡` : k === "vcount" ? vcountLabel(v) : k === "song" ? songTitleOf(v) : k === "flag" || k === "ver" || k === "file" || k === "report" || k === "vkind" || k === "same_sort" ? v : k === "tag" ? v : k === "year" ? v + "년" : k === "bpm" ? v + " BPM" : k === "state" ? STATES[v] || v
   : k === "kara" && (v === "한국" || v === "일본") ? v + " 전체" : shortName(v);
 const vcountLabel = v => v.endsWith("+") ? `${parseInt(v)}인 이상` : v + "인";
-const chipLabel = c => c.k === "song" && Array.isArray(c.v) && c.v.length > 2 ? `${c.v.slice(0, 2).map(v => oneLabel(c.k, v)).join(", ")} 외 ${c.v.length - 2}곡`
-  : Array.isArray(c.v) ? c.v.map(v => oneLabel(c.k, v)).join(c.k === "same_sort" ? " → " : " 또는 ") : oneLabel(c.k, c.v);
+const bpmRun = v => { const n = v.map(Number).sort((a, b) => a - b); return n.length > 2 && n.every((x, i) => !i || x === n[i - 1] + 1) ? `${n[0]}–${n[n.length - 1]} BPM` : ""; };  // 163–167 BPM (러닝 ±2)
+const chipLabel = c => c.k === "bpm" && Array.isArray(c.v) && bpmRun(c.v) || (c.k === "song" && Array.isArray(c.v) && c.v.length > 2 ? `${c.v.slice(0, 2).map(v => oneLabel(c.k, v)).join(", ")} 외 ${c.v.length - 2}곡`
+  : Array.isArray(c.v) ? c.v.map(v => oneLabel(c.k, v)).join(c.k === "same_sort" ? " → " : " 또는 ") : oneLabel(c.k, c.v));
 /* 조건 하나에 맞는지 (값이 여러 개면 그중 하나라도) */
 /* a song's one value (FONE) or values (FMANY) of a kind: a condition with several values picked looks them up in a Set of its
    values, not value by value (user request 2026-11-23: 곡 종류 · 보컬 인원수 · 프로듀서 … with several values) — same result */
 const FONE = {ini: it => it._ini, vcount: vcountOf, vkind: vkindOf, ver: it => verOf(it), year: it => it._year};
 // _ktags: the player's songs say quickly when none of their tags can be a 노래방 value (vocadb_api.js)
-const FMANY = {singer: it => it._singers, composer: it => it._composers, kara: it => it._ktags || it.tags || [], tag: it => it.tags || []};
+/* VocaDB BPM text → its whole number: "165" → ["165"] · "166.73" → ["167"] · "163-166" (tempo changes within 4,
+   user 2026-12-07: ±2) → every whole number in it ["163", … "166"] · a wider range ("56-172") → none — not in the BPM filter — the server counts the same (music_backend vocadb/filter_counts.py bpm_vals) */
+const BPMV = new Map();
+const bpmVals = v => {
+  const s = v ? String(v) : "";
+  let r = BPMV.get(s);
+  if (!r) {
+    const p = s.split("-"), [a, b = a] = p.map(x => Math.round(+x)), ok = p.length <= 2 && a > 0 && b >= a && b - a <= 4;
+    BPMV.set(s, r = ok ? Array.from({length: b - a + 1}, (_, i) => String(a + i)) : []);
+  }
+  return r;
+};
+const FMANY = {bpm: it => bpmVals(it.bpm), singer: it => it._singers, composer: it => it._composers, kara: it => it._ktags || it.tags || [], tag: it => it.tags || []};
 const condSets = new WeakMap(), condSet = v => { let s = condSets.get(v); if (!s) condSets.set(v, s = new Set(v)); return s; };
 const matchCond = (it, c) => {
   const f = FKIND[c.k];
@@ -323,7 +337,7 @@ const sortCounts = m => [...m.entries()].sort((a, b) => b[1] - a[1] || KO_COLLAT
    2026-11-23: counting 98만 곡 kept the phone's 곡 검색 waiting) — then only what isn't in them is added (inc) */
 function filterCatsCounter(online, seed) {
   const m = {ini: new Map(), singer: new Map(), vcount: new Map(), vkind: new Map(), composer: new Map(), kara: new Map(), tags: new Map(),
-             cat: new Map(), year: new Map(), state: new Map(), flag: new Map(), ver: new Map(), file: new Map(), report: new Map()};
+             cat: new Map(), year: new Map(), bpm: new Map(), state: new Map(), flag: new Map(), ver: new Map(), file: new Map(), report: new Map()};
   const inc = (map, x) => map.set(x, (map.get(x) || 0) + 1);
   for (const [k, o] of Object.entries(seed || {})) if (m[k]) for (const v in o) m[k].set(v, o[v]);
   const states = Object.keys(STATES).filter(k => !online || !/^src:/.test(k));  // 온라인: no lyrics sources (not shown in the list either, 2026-11-22)
@@ -339,6 +353,7 @@ function filterCatsCounter(online, seed) {
       for (const t of it.tags || []) if (!ONOFF_LISTS.includes(t)) inc(m.tags, t);
       for (const c of it.categories || []) inc(m.cat, c);
       if (it._year) inc(m.year, it._year);
+      for (const b of bpmVals(it.bpm)) inc(m.bpm, b);
       for (const k of states) if (FKIND.state[1](it, k)) inc(m.state, k);
       for (const f of it.flags || []) inc(m.flag, f);
       const vr = verOf(it); if (vr) inc(m.ver, vr);
@@ -359,6 +374,7 @@ function filterCatsCounter(online, seed) {
       for (const [g, rows] of groups) add("tag:" + g, g || "태그", "tag", rows);
       add("cat", "나무위키 분류", "cat", sortCounts(m.cat));
       add("year", "투고년도", "year", sortCounts(m.year).sort((a, b) => b[0].localeCompare(a[0])), k => k + "년");
+      add("bpm", "BPM", "bpm", sortCounts(m.bpm).sort((a, b) => a[0] - b[0]), k => k + " BPM");
       add("state", "가사·싱크 상태", "state", states.filter(k => m.state.has(k)).map(k => [k, m.state.get(k)]), k => STATES[k]);
       add("flag", "곡 상태", "flag", FLAGS.filter(f => m.flag.has(f)).map(f => [f, m.flag.get(f)]));
       add("ver", "공식 여부", "ver", VERS.filter(v => m.ver.has(v)).map(v => [v, m.ver.get(v)]));
@@ -382,7 +398,7 @@ async function filterCatsAsync(its, online, tick) {
    컬러 이모지는 눈에 안 들어와서 (user request) 글자색 한 가지로 그려지는 단순한 기호 — U+FE0E: 이모지 그림으로 바꾸지 말고 글자로.
    태그 분류(장르·테마 …)는 VocaDB 분류의 한글 이름 (filter_panel.js TAG_CAT_KO) — 새 분류가 생기면 여기 한 줄 더, 없으면 # */
 const CAT_ICON = {
-  "가나다": "ㄱ", "보컬": "♪", "보컬 인원수": "Ⅲ", "프로듀서": "✎", "노래방": "♫", "나무위키 분류": "▤", "투고년도": "◷", "가사·싱크 상태": "✓", "곡 상태": "◇", "공식 여부": "✪", "파일 포맷": "⤓", "오류 신고": "⚠", "곡 종류": "◉", "보컬 종류": "◐", "같은 곡 정렬": "⇅", "같은 곡 자르기": "✂",
+  "가나다": "ㄱ", "보컬": "♪", "보컬 인원수": "Ⅲ", "프로듀서": "✎", "노래방": "♫", "나무위키 분류": "▤", "투고년도": "◷", "BPM": "♬", "가사·싱크 상태": "✓", "곡 상태": "◇", "공식 여부": "✪", "파일 포맷": "⤓", "오류 신고": "⚠", "곡 종류": "◉", "보컬 종류": "◐", "같은 곡 정렬": "⇅", "같은 곡 자르기": "✂",
   "장르": "◆", "테마": "◈", "분위기": "☁", "악기": "♩", "곡 구성": "▦", "보컬 관련": "✧", "원작": "❖", "시리즈": "⟳", "애니메이션": "▶",
   "게임": "✦", "MMD 모델": "☺", "출처": "↗", "배포": "⇩", "편집 메모": "✐", "음성 합성 엔진": "⚙", "가사": "❝", "2차 창작": "⧉",
   "디자인": "✿", "이벤트": "⚑", "매체": "▣", "역할": "☰", "언어": "◎",

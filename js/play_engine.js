@@ -608,7 +608,11 @@ class LocalMedia extends EventTarget {
   rateFor(kind) {
     const ch = typeof ltChRate === "function" && ltChRate();  // OPEN CHANNEL 2x!! (listen_together.js): everyone at its speed
     if (ch) return ch;
-    return this.rateBlock(kind) ? 1 : +store.get("rate", 1) || 1;
+    if (this.rateBlock(kind)) return 1;
+    // 러닝 박자 (running_mode.js runRate, user request 2026-12-07): the song nudged to the beat (±3 %) — exact rates only:
+    // YouTube by itself takes 0.05 steps (0.97 → 0.95), the app / extension script sets the video's own rate
+    const run = typeof runRate === "function" && (kind !== "yt" || EXT.ver >= 2) && runRate();
+    return run || +store.get("rate", 1) || 1;
   }
   rateBlock(kind = this.kind) {
     if (rateLocked()) return "lock";

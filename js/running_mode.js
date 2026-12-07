@@ -10,8 +10,8 @@
   const body = document.body, box = $("mRun"), dlg = $("karaDlg");
   const F = {speed: $("runSpeed"), dist: $("runDist"), time: $("runTime")};
   const shown = () => body.classList.contains("m");
-  // [pace min/km, note] — 5 km each (user's list 2026-12-06)
-  const PRESETS = [[7.5, "가벼운 조깅 · 입문자 수준"], [7, "여유로운 유산소 러닝"], [6, "일반 러너의 대표적인 목표 구간"],
+  // [pace min/km, note] — 5 km each (user's list 2026-12-06; 2026-12-07: 7:30 dropped for 11:00 = 시속 5.5 km, "완전 조깅")
+  const PRESETS = [[11, "아주 가벼운 조깅 · 걷듯이 편하게"], [7, "여유로운 유산소 러닝"], [6, "일반 러너의 대표적인 목표 구간"],
     [5, "꾸준히 달린 숙련 아마추어 수준"], [4, "상급자 · 기록 경쟁 수준"]];
   const mmss = m => `${Math.floor(m)}:${String(Math.round(m % 1 * 60)).padStart(2, "0")}`;
   const minSec = m => Math.round(m % 1 * 60) ? `${Math.floor(m)}분 ${Math.round(m % 1 * 60)}초` : `${m}분`;
@@ -29,7 +29,16 @@
     F[k].classList.add("calc");
   }
   /* steps per minute from the speed — usual running cadence: ~158 at 8 km/h, ~172 at 12, ~183 at 15 */
-  const bpm = () => { const s = num(F.speed); return s ? Math.round(Math.min(200, Math.max(140, 130 + 3.5 * s))) : 0; };
+  const bpmOf = s => s ? Math.round(Math.min(200, Math.max(140, 130 + 3.5 * s))) : 0;
+  const bpm = () => bpmOf(num(F.speed));
+  /* each preset's songs (user request 2026-12-07): BPM within ±3 % of its beat (the song is then nudged to the beat — runRate),
+     cut at the middle between two presets so no song is in two of them → 11:00 145–153 · 7:00 156–162 · 6:00 163–168 ·
+     5:00 169–177 · 4:00 178–188. A preset's speed as calc() makes it (one decimal) */
+  const PRE_BPM = PRESETS.map(([p]) => bpmOf(+(60 / p).toFixed(1)));
+  function preRange(b) {
+    const i = PRE_BPM.indexOf(b), lo = PRE_BPM[i - 1], hi = PRE_BPM[i + 1];
+    return [Math.max(Math.ceil(b * 0.97), lo ? Math.ceil((lo + b) / 2) : 0), Math.min(Math.floor(b * 1.03), hi ? Math.ceil((b + hi) / 2) - 1 : 999)];
+  }
 
   /* the beat: clicks scheduled ~2.5 s ahead (a hidden page runs timers only once a second) on a gain node that is
      dropped at OFF / a new speed, so nothing scheduled sounds after it */
@@ -72,6 +81,7 @@
     $("runPre").querySelectorAll("button").forEach(x => x.classList.toggle("on", Math.abs(pace - x.dataset.pace) < 0.02));
     $("runNote").textContent = b ? "두 칸을 채우면 나머지 한 칸은 계산됩니다." : "속도가 정해지면 박자를 켤 수 있습니다.";
     if (on && (!timer || playing !== b)) start(); else if (!on && timer) stop();  // a new speed → the beat follows at once
+    if (audio.lastRate !== audio.rateFor(audio.kind)) audio.applyRate();  // the song's speed follows the beat (runRate)
   }
 
   function save() {
@@ -88,7 +98,7 @@
   });
   $("runPre").addEventListener("click", e => {
     const b = e.target.closest("button[data-pace]"); if (!b) return;
-    F.dist.value = 5; F.time.value = +b.dataset.pace * 5; order = ["dist", "time"];
+    F.dist.value = 5; F.time.value = fmt(+b.dataset.pace * 5, 1); order = ["dist", "time"];
     save();
   });
   function renderVol() {
@@ -98,7 +108,38 @@
     store.set("run.vol", +e.target.value); renderVol();
     if (out) out.gain.setTargetAtTime(vol() * LOUD, ac.currentTime, 0.02);
   });
-  $("runOn").addEventListener("click", () => { on = !on; render(); });
+  /* 박자 ON on a preset (user request 2026-12-07): asks whether to fill the playlist with the songs of that preset's BPM range
+     (preRange) — yes → the 노래방 preset (KARA.presetGroups) + that BPM range in the same group, made into the playlist and played */
+  const preset = () => $("runPre").querySelector("button.on");
+  async function bpmList(b) {
+    const [lo, hi] = preRange(b);
+    const ok = await uiConfirm(`${lo}–${hi} BPM 곡을 재생목록에 넣으시겠습니까? 노래방 수록곡으로 재생목록을 새로 만들고, 곡 속도를 ${b} BPM 박자에 맞춰 바로 재생합니다.`, "넣기");
+    if (!ok) return;
+    const vals = Array.from({length: hi - lo + 1}, (_, i) => String(lo + i));
+    const pre = KARA.presetGroups(), groups = JSON.parse(JSON.stringify(pre.groups));
+    for (const g of groups.filter(g => !g.x)) g.c.push({k: "bpm", v: vals});
+    const f = {...pre, groups};
+    delete f.name;
+    await loadWait(searchBase());  // every song made (the list is read in the background after opening)
+    const seen = new Set(), list = filterGroups(VDB.all(), groups).filter(it => canPlay(it) && !seen.has(keyOf(it)) && seen.add(keyOf(it)));
+    if (!list.length) return uiAlert(`${lo}–${hi} BPM 노래방 수록곡이 없습니다.`);
+    setPlFilter(f);
+    PL.set(list.map(it => LOCAL.remember(it)));
+    playView();
+  }
+  /* the song's speed to the beat while it is on (user request 2026-12-07, play_engine.js rateFor): song BPM s, beat b →
+     b / s when 2 < |b − s| and within ±3.5 % (more sounds stretched — user: "곡이 어색해지면 안 됨"); else as it is.
+     A range BPM (within 4) counts as its middle */
+  window.runRate = () => {
+    const b = on && timer ? bpm() : 0, it = b && SHELL.now, v = it ? bpmVals(it.bpm) : [];
+    if (!v.length) return 0;
+    const s = (+v[0] + +v[v.length - 1]) / 2, r = b / s;
+    return Math.abs(b - s) > 2 && Math.abs(r - 1) <= 0.035 ? Math.round(r * 1000) / 1000 : 0;
+  };
+  $("runOn").addEventListener("click", () => {
+    on = !on; render();
+    if (on && preset() && ONLINE) bpmList(bpm());
+  });
   dlg.addEventListener("toggle", () => { box.hidden = !shown(); render(); });
   new MutationObserver(() => { if (on && !shown()) render(); }).observe(body, {attributes: true, attributeFilter: ["class"]});
 
