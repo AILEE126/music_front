@@ -34,7 +34,6 @@ const PL = {
     if (!ONLINE) return;  // LOCAL's queue (유튜브 재생목록 · mp3) is not the saved playlist — never written over it
     const q = SHELL.queue.map(qPack);
     PL_DB("put", PL_KEY, q).then(() => store.set(PL_KEY, null), () => store.set(PL_KEY, q));
-    if (typeof ACC !== "undefined") ACC.plPush(q);  // the account keeps it too (account_sync.js, 2026-12-08)
     clearTimeout(this._snapT);
     this._snapT = setTimeout(() => PL_DB("put", PL_SNAP, {n: SHELL.queue.length, items: SHELL.queue.slice(0, PL_SNAP_MAX).map(plStrip)}).catch(() => {}), 1500);
   },
@@ -49,7 +48,9 @@ const PL = {
     renderList();
   },
   // OPEN CHANNEL: the queue on screen is my frozen one (SHELL.qView) — it is planned again on leaving (ltLeave)
-  set(list) { SHELL.setQueue(list); if (!(SHELL.qView && SHELL.qView())) SHELL.plan(SHELL.now); this.save(); renderList(); },
+  set(list) {
+    SHELL.setQueue(list); if (!(SHELL.qView && SHELL.qView())) SHELL.plan(SHELL.now); this.save(); renderList();
+  },
   add(list, next = false) {
     const have = new Set(SHELL.queue.map(keyOf)), add = list.filter(it => canPlay(it) && !have.has(keyOf(it)));
     if (!add.length) return 0;
@@ -494,6 +495,7 @@ function renderList() {
   $("libInfo").innerHTML = `${plName}<span class="lbl">${lbl}</span><span class="cnt">${total ? `<span class="tot">${total.toLocaleString()} / </span>` : ""}<b>${n.toLocaleString()}</b>${unit}</span>`;
   renderPlFilter();
   $("btnPlClear").hidden = !ONLINE || !!guestPl;
+  plSaveMark();
   renderRows(true);
   if (!guestPl && typeof ltPlChanged === "function") ltPlChanged();  // 방장: 손님들에게도
 }
@@ -660,6 +662,20 @@ $("list").addEventListener("contextmenu", e => {
   songContext(e, it, [...req, ...(ONLINE && !guestPl ? [...(inCh ? [] : [{label: "다음에 재생", fn: () => SHELL.enqueue(it)}]), {label: "이 곡 재생목록에서 빼기", fn: () => PL.remove(plIdx(i))}] : []), ...adm]);
 });
 { let t = 0; $("plQ").addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { $("list").scrollTop = 0; renderList(); }, 150); }); }
+// 저장 (user 2026-12-08): the only way the playlist goes to the account; lit while it differs from the account's
+function plSaveMark() {
+  const b = $("btnPlSave"), acc = typeof ACC !== "undefined" && ACC.me;
+  if (!b) return;  // an older cached page without the button
+  b.hidden = !ONLINE || !!guestPl || !acc;
+  b.classList.toggle("dirty", !b.hidden && PL.restored && ACC.plDirty(SHELL.queue.map(qPack)));
+}
+if ($("btnPlSave")) $("btnPlSave").onclick = async () => {
+  if (!PL.restored) return uiAlert("재생목록을 다 불러온 뒤에 저장할 수 있어요.");
+  const b = $("btnPlSave"); b.disabled = true;
+  try { await ACC.plSave(SHELL.queue.map(qPack)); b.classList.remove("dirty"); uiAlert("재생목록을 계정에 저장했어요. 다른 기기에서도 이 목록을 받아요."); }
+  catch (e) { uiAlert("저장하지 못했어요 — " + (e.message || e)); }
+  finally { b.disabled = false; }
+};
 $("btnPlClear").onclick = async () => { if (SHELL.queue.length && await uiConfirm("재생목록을 비울까요?")) { setPlFilter(null); PL.set([]); } };
 
 /* ================= 재생목록 칸 접기 / 펴기 (상태 기억) ================= */

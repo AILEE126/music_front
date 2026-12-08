@@ -16,7 +16,7 @@ function renderHello() {
   if (!h) return;
   if (ACC.guest) {  // 로그인 없이: the greeting is the way to log in (user request 2026-12-08)
     h.hidden = false; h.classList.add("edit"); h.classList.remove("colored");
-    h.innerHTML = '<span class="l1">구글로 로그인</span>'; h.title = "로그인하면 SERVER 곡 목록 · 재생목록 · 설정이 계정에 저장됩니다";
+    h.innerHTML = '<span class="l1">구글로 로그인</span>'; h.title = "로그인하면 SERVER 곡 목록을 듣고, 재생목록이 계정에 저장됩니다";
     return;
   }
   h.hidden = !who || !LOCAL.ready;
@@ -48,7 +48,7 @@ function editMe() {
   d.addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (b && (b.dataset.v !== "1" || who.value.trim())) d.close(b.dataset.v); });
   d.addEventListener("close", async () => {
     d.remove();
-    if (d.returnValue === "out" && await uiConfirm("로그아웃할까요? 이 기기에서만 나가고, 계정에 저장된 재생목록 · 설정은 그대로입니다.")) return ACC.logout();
+    if (d.returnValue === "out" && await uiConfirm("로그아웃할까요? 이 기기에서만 나가고, 계정에 저장된 재생목록은 그대로입니다.")) return ACC.logout();
     if (d.returnValue !== "1") return;
     const nm = who.value.trim().slice(0, 40), nameChanged = nm !== store.get("reportWho", "");
     store.set("reportWho", nm); store.set("myColor", cf.value);
@@ -176,7 +176,7 @@ function offlineDialog(err = "") {
   d.className = "uidlg offdlg";
   d.innerHTML = `<div class="dlg-body"><b>사이버노인정에 오신 걸 환영해요</b>
       <div class="ghform ghbtns"><button class="primary" id="ghLogin">구글로 로그인</button></div>
-      <div class="ghmade">재생목록 · 설정이 계정에 저장돼서 다른 기기에서도 그대로예요.</div>
+      <div class="ghmade">재생목록이 계정에 저장돼서 다른 기기에서도 그대로예요.</div>
       <div class="ghform ghbtns"><button id="ghGuest">로그인 없이 (mp3만)</button></div>
       <div class="ghmade">내 mp3 폴더 · 유튜브 재생목록만 들을 수 있어요. 재생목록은 이 브라우저에만 남아서, 기기를 바꾸거나 기록을 지우면 사라져요.</div>
     <div class="offerr" id="offErr"></div></div>`;

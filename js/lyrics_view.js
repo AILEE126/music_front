@@ -38,6 +38,7 @@ async function restoreQueue() {
   PL.restored = true; PL.early = null; PL.restoredOk();
   for (const it of q) if (it.vocadb) LOCAL.items.set(keyOf(it), it);  // the 요약본 copies remembered by name → the live song
   PL.save();  // also writes the 요약본 (first open after the update has none yet)
+  plSaveMark();  // the account's 저장 button: lit when this list differs from the account's
 }
 /* 재생기에서 곡이 바뀜 (직접 고르거나, 곡이 끝나 다음 곡으로 넘어감) → 화면 갱신 */
 async function showSong(it) {

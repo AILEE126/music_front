@@ -84,9 +84,10 @@ body:not(.m) .side-head .top .onoff .lb{min-width:40px;padding:1px 6px 0;font-si
 .libinfo button{padding:2px 8px;font-size:12px}
 #btnFindCur{padding:2px 6px;font-size:14px;line-height:1.2}
 #btnPlayView{white-space:nowrap}
-#btnPlClear,#btnPlayView{display:inline-flex;align-items:center;justify-content:center;min-width:30px}  /* icons only (user request 2026-11-15) */
-#btnPlClear svg{width:13px;height:13px}
-#btnPlClear[hidden],#btnPlayView[hidden]{display:none}
+#btnPlSave,#btnPlClear,#btnPlayView{display:inline-flex;align-items:center;justify-content:center;min-width:30px}  /* icons only (user request 2026-11-15) */
+#btnPlClear svg,#btnPlSave svg{width:13px;height:13px}
+#btnPlSave.dirty{color:var(--accent)}  /* not saved to the account yet */
+#btnPlSave[hidden],#btnPlClear[hidden],#btnPlayView[hidden]{display:none}
 #list{overflow-y:auto;flex:1;min-height:0}
 .item{padding:8px 8px 8px 14px;border-bottom:1px solid var(--line);cursor:pointer;display:flex;gap:10px;align-items:center}  /* 줄 높이가 모두 같아야 함 (곡 목록은 보이는 줄만 그림 — player_screen.js renderRows) */
 .item:hover{background:var(--chip)}
