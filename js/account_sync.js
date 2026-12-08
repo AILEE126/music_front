@@ -43,6 +43,9 @@ const ACC = {
   /* start: who am I + the account's playlist, when it is newer than this browser's last save / take (acct.at) */
   async start() {
     this.me = await this.call("/me");  // 승인 대기 too: read-only meanwhile, its data kept (user request 2026-12-08)
+    // the account's 닉네임 · 소개받은 닉네임 win over this browser's (a new device gets them too)
+    if (this.me.nick && this.me.nick !== store.get("reportWho", "")) store.set("reportWho", this.me.nick);
+    if (this.me.via && this.me.via !== store.get("ghVia", "")) store.set("ghVia", this.me.via);
     const pl = await this.call("/playlist");
     const acct = store.get("acct", null) || {}, at = acct.at || 0;
     if ((pl.at || 0) > at && Array.isArray(pl.list)) {
@@ -54,6 +57,11 @@ const ACC = {
       store.set("acct", {...acct, at: pl.at});
     }
     if (Array.isArray(pl.list)) this._plSent = JSON.stringify(pl.list);
+  },
+  /* 닉네임 · 소개받은 닉네임 → the account (askMe at entry · a nickname change in editMe) */
+  async profile(nick, via) {
+    const r = await this.call("/profile", {method: "PUT", body: JSON.stringify({nick, via})});
+    Object.assign(this.me, r);
   },
   plDirty(list) { return !!this.me && JSON.stringify(list) !== this._plSent; },
   /* 저장 button: the playlist → the account (one write; the Worker skips it when nothing changed) */

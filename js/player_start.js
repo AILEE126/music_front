@@ -39,7 +39,7 @@ function editMe() {
   // + the logged-in GitHub account and 로그아웃 (user request 2026-12-08)
   d.innerHTML = `<div class="dlg-body"><label class="ghform ghfield"><span class="ghlab">닉네임</span><input type="text" id="meWho" maxlength="8" autocomplete="off" spellcheck="false"></label>
       <div class="ghform ghfield"><span class="ghlab">대표색상</span><span id="meClr"></span></div>
-      ${ACC.me ? `<div class="ghform ghfield"><span class="ghlab">계정</span><span>${esc(ACC.me.login)} · ${esc(ACC.me.perm)}${ACC.me.status === "wait" ? " (승인 대기)" : ""}</span><button data-v="out" title="이 기기에서 로그아웃 (계정에 저장된 것은 그대로)">로그아웃</button></div>` : ""}</div>
+      ${ACC.me ? `<div class="ghform ghfield"><span class="ghlab">계정</span><span>${esc(ACC.me.email || "구글 계정")} · ${esc(ACC.me.perm)}${ACC.me.status === "wait" ? " (승인 대기)" : ""}</span><button data-v="out" title="이 기기에서 로그아웃 (계정에 저장된 것은 그대로)">로그아웃</button></div>` : ""}</div>
     <div class="dlg-foot"><button data-v="0">취소</button><button class="primary" data-v="1">확인</button></div>`;
   const who = d.querySelector("#meWho"), cf = colorField(store.get("myColor", ""));
   d.querySelector("#meClr").replaceWith(cf.el);
@@ -51,6 +51,10 @@ function editMe() {
     if (d.returnValue === "out" && await uiConfirm("로그아웃할까요? 이 기기에서만 나가고, 계정에 저장된 재생목록은 그대로입니다.")) return ACC.logout();
     if (d.returnValue !== "1") return;
     const nm = who.value.trim().slice(0, 40), nameChanged = nm !== store.get("reportWho", "");
+    if (nameChanged && ACC.me) {  // the account keeps the nickname (admin's 사용자 list) — saved before it changes here
+      try { await ACC.profile(nm, ACC.me.via || store.get("ghVia", "")); }
+      catch (e) { return uiAlert("닉네임을 바꾸지 못했어요 — " + (e.message || e)); }
+    }
     store.set("reportWho", nm); store.set("myColor", cf.value);
     renderHello(); if (nameChanged) LOCAL.userSyncSoon();
     if (typeof ltColorChanged === "function") ltColorChanged();  // 같이듣기 chips follow at once
@@ -120,14 +124,15 @@ async function offlineIntro() {
   }
   offlineDialog();
 }
-/* after logging in: 닉네임 (asked once, then kept with the account — user 2026-12-08: entered at entry as before) and, for a
-   read-only account, the 1차 지인's registered nickname (the old rule, user request 2026-11-17) */
+/* after logging in: 닉네임 + 소개받은 닉네임 (a registered nickname), both required for every account until the account
+   has them (user 2026-12-08: people got in without them — a nickname kept only in an old browser skipped the window, and the
+   admin list showed their Google name). Kept with the account (ACC.profile), so asked once per account, not per device. */
 async function askMe() {
-  const needVia = !LOCAL.gh.write && !store.get("ghVia", "");
-  if (store.get("reportWho", "") && !needVia) return;
+  if (ACC.me.nick && ACC.me.via) return;
+  const needVia = true;
   const d = document.createElement("dialog");
   d.className = "uidlg offdlg";
-  d.innerHTML = `<div class="dlg-body"><b>${esc(ACC.me.login)} 님, 처음 오셨네요</b>
+  d.innerHTML = `<div class="dlg-body"><b>처음 오셨네요 — 닉네임을 정해 주세요</b>
       <label class="ghform ghfield"><span class="ghlab"><span class="ltreq">*</span>닉네임</span><input type="text" id="ghWho" maxlength="8" autocomplete="off" spellcheck="false"></label>
       <div class="ghform ghfield"><span class="ghlab">대표색상</span><span id="ghClr"></span></div>
       <label class="ghform ghfield"${needVia ? "" : " hidden"}><span class="ghlab"><span class="ltreq">*</span>소개받은 닉네임</span><input type="text" id="ghVia" placeholder="소개해 준 사람의 닉네임" maxlength="8" autocomplete="off" spellcheck="false"></label>
@@ -135,7 +140,8 @@ async function askMe() {
     <div class="offerr" id="offErr"></div></div>`;
   const q = sel => d.querySelector(sel), clr = colorField(store.get("myColor", ""));
   q("#ghClr").replaceWith(clr.el);
-  q("#ghWho").value = store.get("reportWho", "");
+  q("#ghWho").value = ACC.me.nick || store.get("reportWho", "");
+  q("#ghVia").value = ACC.me.via || store.get("ghVia", "");
   d.addEventListener("cancel", e => e.preventDefault());
   document.body.appendChild(d);
   d.showModal();
@@ -148,8 +154,12 @@ async function askMe() {
         let ok = false;
         try { ok = !!via && await LOCAL.userExists(via); } catch (e) {}
         if (!ok) { q("#ghVia").focus(); return err(via ? `'${via}' 은(는) 등록된 닉네임이 아닙니다 — 소개해 준 사람의 닉네임을 넣어 주세요.` : "소개받은 닉네임을 넣어 주세요."); }
-        store.set("ghVia", via.slice(0, 40));
       }
+      q("#ghOpen").disabled = true;
+      try { await ACC.profile(who.slice(0, 40), via.slice(0, 40)); }
+      catch (e) { return err("저장하지 못했어요 — " + (e.message || e)); }
+      finally { q("#ghOpen").disabled = false; }
+      store.set("ghVia", via.slice(0, 40));
       store.set("reportWho", who.slice(0, 40)); store.set("myColor", clr.value);
       d.close(); d.remove(); done();
     };
