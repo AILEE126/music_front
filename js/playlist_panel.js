@@ -170,7 +170,7 @@ function renderOnOff() { $("btnSkip").hidden = ONLINE; $("onOff").classList.togg
 $("onOff").addEventListener("click", async () => {
   if (ONLINE && OFFSRC === "dir" && mp3Blocked()) return;  // LOCAL would open the mp3 folder's list
   // 로그인 없이 (2026-12-08): SERVER needs the login
-  if (!ONLINE && !LOCAL.ready) { if (await uiConfirm("SERVER 곡 목록은 로그인해야 들을 수 있어요. 깃허브로 로그인할까요?", "로그인")) ACC.login(); return; }
+  if (!ONLINE && !LOCAL.ready) { if (await uiConfirm("SERVER 곡 목록은 로그인해야 들을 수 있어요. 구글로 로그인할까요?", "로그인")) ACC.login(); return; }
   ONLINE = !ONLINE; store.set("online", ONLINE);
   for (const d of ["searchDlg", "addDlg"]) if ($(d).open) $(d).close();  // the 검색 / 곡 추가 window of the other mode
   if (ONLINE && (!SHELL.queue.length || SHELL.queue.some(it => it.site !== "stream" || it.offyt))) { SHELL.setQueue(await PL.restore()); SHELL.plan(SHELL.now); }  // back from the mp3 folder's list

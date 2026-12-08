@@ -16,7 +16,7 @@ function renderHello() {
   if (!h) return;
   if (ACC.guest) {  // 로그인 없이: the greeting is the way to log in (user request 2026-12-08)
     h.hidden = false; h.classList.add("edit"); h.classList.remove("colored");
-    h.innerHTML = '<span class="l1">깃허브로 로그인</span>'; h.title = "로그인하면 SERVER 곡 목록 · 재생목록 · 설정이 계정에 저장됩니다";
+    h.innerHTML = '<span class="l1">구글로 로그인</span>'; h.title = "로그인하면 SERVER 곡 목록 · 재생목록 · 설정이 계정에 저장됩니다";
     return;
   }
   h.hidden = !who || !LOCAL.ready;
@@ -167,7 +167,7 @@ async function guestOpened() {
   $("libInfo").textContent = "";
   renderOnOff(); renderList();
 }
-/* 입장 창 (user request 2026-12-08): 깃허브로 로그인 · 로그인 없이 (mp3 만). Can't be closed. */
+/* 입장 창 (user request 2026-12-08): 구글로 로그인 (was 깃허브 — same day) · 로그인 없이 (mp3 만). Can't be closed. */
 function offlineDialog(err = "") {
   if (APP.on && !ACC.appLogin) return tokenDialog(err);  // older app build: no login there
   if (!VDB.idx) $("libInfo").textContent = "";
@@ -175,7 +175,7 @@ function offlineDialog(err = "") {
   const d = document.createElement("dialog");
   d.className = "uidlg offdlg";
   d.innerHTML = `<div class="dlg-body"><b>사이버노인정에 오신 걸 환영해요</b>
-      <div class="ghform ghbtns"><button class="primary" id="ghLogin">깃허브로 로그인</button></div>
+      <div class="ghform ghbtns"><button class="primary" id="ghLogin">구글로 로그인</button></div>
       <div class="ghmade">재생목록 · 설정이 계정에 저장돼서 다른 기기에서도 그대로예요.</div>
       <div class="ghform ghbtns"><button id="ghGuest">로그인 없이 (mp3만)</button></div>
       <div class="ghmade">내 mp3 폴더 · 유튜브 재생목록만 들을 수 있어요. 재생목록은 이 브라우저에만 남아서, 기기를 바꾸거나 기록을 지우면 사라져요.</div>

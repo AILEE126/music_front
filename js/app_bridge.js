@@ -77,7 +77,7 @@ var APP = (() => {
      background) — older app builds have no 'alert': nothing happens there ---- */
   A.notify = (title, body) => M.alert({title, body}).catch(() => {});
 
-  /* 깃허브 로그인 (user 2026-12-08: the app needs the login too): the login opens in the phone's browser and comes back as
+  /* 구글 로그인 (user 2026-12-08: the app needs the login too): the login opens in the phone's browser and comes back as
      musicapp://login#login=<session>; the app keeps that address until takeLogin. Resolves the address ("" = none), or null
      when this app build has no login (older apk — the typed token as before). A login arriving while open → event. */
   A.takeLogin = () => M.takeLogin().then(r => (r && r.url) || "", () => null);

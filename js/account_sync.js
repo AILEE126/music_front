@@ -1,4 +1,4 @@
-/* 깃허브 로그인 + 계정 저장 (user request 2026-12-08 — playlists kept only in the browser got lost; music_backend
+/* 구글 로그인 + 계정 저장 (user request 2026-12-08 — first GitHub, Google the same day — playlists kept only in the browser got lost; music_backend
    docs/plan_github_login.md). The login Worker (music_backend worker/login) checks the GitHub account and hands back the
    token of the 권한 the admin approved it with (승인제 — a new account waits, read-only meanwhile). Everything the player kept in this browser
    (store keys + the playlist) is kept per account there too: pulled at start, pushed a few seconds after a change.
