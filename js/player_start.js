@@ -94,7 +94,8 @@ async function offlineIntro() {
   if (dev) { try { await LOCAL.useGitHub(dev.repo, dev.token, false); return offlineOpened(); } catch (e) { return offlineDialog(e.message); } }
   // 깃허브 로그인 (user request 2026-12-08 — replaces typing a token): the login Worker gives the token of this account
   ACC.takeHash();
-  if (ACC.session && !APP.on) {
+  await ACC.takeApp();  // the app: a login handed back by the phone's browser
+  if (ACC.session && (!APP.on || ACC.appLogin)) {
     try {
       await ACC.start();  // this account's settings · playlist → this browser (may reload once)
       if (!ACC.me.token) throw new Error("이 계정의 권한에 쓸 토큰이 아직 없어요. 관리자에게 알려 주세요.");
@@ -113,8 +114,8 @@ async function offlineIntro() {
   if (saved) {  // 지난번 폴더: 권한이 남아 있으면 바로 (없으면 팝업의 단추를 한 번 눌러 허락 — 브라우저가 누를 때만 물어볼 수 있음)
     try { await LOCAL.reopen(saved, false); return offlineOpened(); } catch (e) {}
   }
-  // phone app: no login there yet (needs a deep link back into the app) — the typed token as before
-  if (APP.on && gh && gh.token && store.get("reportWho", "")) {
+  // older app build without the login: the typed token as before
+  if (APP.on && !ACC.appLogin && gh && gh.token && store.get("reportWho", "")) {
     try { await LOCAL.useGitHub(gh.repo, gh.token, false); return offlineOpened(); } catch (e) { return tokenDialog(e.message); }
   }
   offlineDialog();
@@ -168,7 +169,7 @@ async function guestOpened() {
 }
 /* 입장 창 (user request 2026-12-08): 깃허브로 로그인 · 로그인 없이 (mp3 만). Can't be closed. */
 function offlineDialog(err = "") {
-  if (APP.on) return tokenDialog(err);  // the app has no login yet
+  if (APP.on && !ACC.appLogin) return tokenDialog(err);  // older app build: no login there
   if (!VDB.idx) $("libInfo").textContent = "";
   document.querySelector("dialog.offdlg")?.remove();
   const d = document.createElement("dialog");

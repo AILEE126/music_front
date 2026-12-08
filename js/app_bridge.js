@@ -77,6 +77,12 @@ var APP = (() => {
      background) — older app builds have no 'alert': nothing happens there ---- */
   A.notify = (title, body) => M.alert({title, body}).catch(() => {});
 
+  /* 깃허브 로그인 (user 2026-12-08: the app needs the login too): the login opens in the phone's browser and comes back as
+     musicapp://login#login=<session>; the app keeps that address until takeLogin. Resolves the address ("" = none), or null
+     when this app build has no login (older apk — the typed token as before). A login arriving while open → event. */
+  A.takeLogin = () => M.takeLogin().then(r => (r && r.url) || "", () => null);
+  M.addListener("login", () => dispatchEvent(new CustomEvent("applogin")));
+
   /* ---- earphones (user request 2026-11-15, 설정 on the phone): APP.ear true/false (null = this app build can't tell) ·
      window event "appheadset" {on} when they are plugged / unplugged ---- */
   A.ear = null;

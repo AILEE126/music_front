@@ -13,15 +13,25 @@ const ACC = {
   get session() { return (store.get("acct", null) || {}).s || ""; },
   synced: k => !ACC_DEV.has(k),
   /* the login came back: #login=<session> → kept, taken out of the address */
-  takeHash() {
-    const m = /[#&]login=([\w.-]+)/.exec(location.hash);
-    if (!m) return;
+  takeHash(from) {  // from: the app's musicapp://login#login=… address
+    const m = /[#&]login=([\w.-]+)/.exec(from || location.hash);
+    if (!m) return false;
     store.set("acct", {s: m[1]});
-    history.replaceState(null, "", location.pathname + location.search);
+    if (!from) history.replaceState(null, "", location.pathname + location.search);
+    return true;
+  },
+  /* the app (user 2026-12-08): has this build the login, and a login waiting? (app_bridge.js takeLogin) */
+  appLogin: false,
+  async takeApp() {
+    if (!APP.on) return;
+    const url = await APP.takeLogin();
+    this.appLogin = url !== null;
+    if (url) this.takeHash(url);
   },
   login() {
-    // back to the shared-card address (the Worker only returns to known ones)
-    location.href = `${ACC_URL}/login?ret=${encodeURIComponent(APP.publicUrl)}`;
+    // web: back to the shared-card address (the Worker only returns to known ones). App: the phone's browser (already
+    // signed in to GitHub there) opens it and hands the login back to the app
+    location.href = `${ACC_URL}/login?ret=${encodeURIComponent(APP.on ? "musicapp://login" : APP.publicUrl)}`;
   },
   logout() { store.set("acct", null); location.reload(); },
   async call(path, opt = {}) {
@@ -97,3 +107,5 @@ addEventListener("pagehide", () => {
   if (Object.keys(ACC._set).length) { send("/state", {set: ACC._set}); ACC._set = {}; }
   if (ACC._plT) { clearTimeout(ACC._plT); send("/playlist", {list: ACC._plL}); }
 });
+// the app: the phone's browser handed a login back while the player was open → open again with it
+addEventListener("applogin", async () => { await ACC.takeApp(); if (ACC.session && !ACC.me) location.reload(); });
