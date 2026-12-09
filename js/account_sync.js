@@ -8,11 +8,12 @@
 const ACC_URL = "https://music-login.cyber-sinior-center.workers.dev";
 const ACC = {
   me: null,  // {gid, login, perm, registered, token} once logged in
-  guest: false,  // 로그인 없이 (mp3 만) — nothing is kept on the server
   get session() { return (store.get("acct", null) || {}).s || ""; },
   _plSent: null,  // the list as the account has it (JSON) — the 저장 button lights up while the list differs
   /* the login came back: #login=<session> → kept, taken out of the address */
   takeHash(from) {  // from: the app's musicapp://login#login=… address
+    const e = /[#&]loginerr=([^&]*)/.exec(from || location.hash);  // the Worker refused the login (no 닉네임 · 소개받은 닉네임)
+    if (e) { this.loginErr = decodeURIComponent(e[1]); if (!from) history.replaceState(null, "", location.pathname + location.search); }
     const m = /[#&]login=([\w.-]+)/.exec(from || location.hash);
     if (!m) return false;
     store.set("acct", {s: m[1]});
@@ -27,10 +28,16 @@ const ACC = {
     this.appLogin = url !== null;
     if (url) this.takeHash(url);
   },
-  login() {
+  loginErr: "",
+  async viaOk(via) {
+    const r = await fetch(`${ACC_URL}/via?via=${encodeURIComponent(via)}`, {cache: "no-store"});
+    if (!r.ok) throw new Error(`로그인 서버 응답 ${r.status}`);
+    return !!(await r.json()).ok;
+  },
+  login(nick, via) {
     // web: back to the shared-card address (the Worker only returns to known ones). App: the phone's browser (already
     // signed in to Google there) opens it and hands the login back to the app
-    location.href = `${ACC_URL}/login?ret=${encodeURIComponent(APP.on ? "musicapp://login" : APP.publicUrl)}`;
+    location.href = `${ACC_URL}/login?ret=${encodeURIComponent(APP.on ? "musicapp://login" : APP.publicUrl)}&nick=${encodeURIComponent(nick)}&via=${encodeURIComponent(via)}`;
   },
   logout() { store.set("acct", null); location.reload(); },
   async call(path, opt = {}) {
@@ -58,7 +65,7 @@ const ACC = {
     }
     if (Array.isArray(pl.list)) this._plSent = JSON.stringify(pl.list);
   },
-  /* 닉네임 · 소개받은 닉네임 → the account (askMe at entry · a nickname change in editMe) */
+  /* 닉네임 · 소개받은 닉네임 → the account (a nickname change in editMe; the entry window sends them with the login) */
   async profile(nick, via) {
     const r = await this.call("/profile", {method: "PUT", body: JSON.stringify({nick, via})});
     Object.assign(this.me, r);

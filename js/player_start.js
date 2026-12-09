@@ -14,11 +14,6 @@ LOCAL.progress = showLoad;
 function renderHello() {
   const h = $("hello"), who = String(store.get("reportWho", "") || "").trim();
   if (!h) return;
-  if (ACC.guest) {  // 로그인 없이: the greeting is the way to log in (user request 2026-12-08)
-    h.hidden = false; h.classList.add("edit"); h.classList.remove("colored");
-    h.innerHTML = '<span class="l1">구글로 로그인</span>'; h.title = "로그인하면 SERVER 곡 목록을 듣고, 재생목록이 계정에 저장됩니다";
-    return;
-  }
   h.hidden = !who || !LOCAL.ready;
   // ✎ mirrored (css): the nickname can be changed — by everyone, read-only tokens too (user request 2026-11-17)
   // one line (user request 2026-11-18): '노인 <닉네임> ✎' — a long nickname is cut, the theme button never wraps
@@ -33,7 +28,6 @@ function renderHello() {
 }
 /* nickname + 대표색상 dialog (opened from the greeting) */
 function editMe() {
-  if (ACC.guest) return ACC.login();
   const d = document.createElement("dialog");
   d.className = "uidlg medlg";
   // + the logged-in GitHub account and 로그아웃 (user request 2026-12-08)
@@ -106,7 +100,6 @@ async function offlineIntro() {
       await LOCAL.useGitHub((gh && gh.repo) || DATA_REPO, ACC.me.token, false);
     } catch (e) { return offlineDialog(e.message); }
     store.set("gh", null);  // the typed token is no longer used
-    await askMe();
     // 승인 대기 (user request 2026-12-08): in, read-only — told once per tab
     if (ACC.me.status === "wait" && !sessionStorage.getItem("acc.waitSeen")) {
       sessionStorage.setItem("acc.waitSeen", "1");
@@ -114,70 +107,15 @@ async function offlineIntro() {
     }
     return offlineOpened();
   }
-  const saved = await LOCAL.saved();  // 브라우저 저장소를 못 쓰면 없음
-  if (saved) {  // 지난번 폴더: 권한이 남아 있으면 바로 (없으면 팝업의 단추를 한 번 눌러 허락 — 브라우저가 누를 때만 물어볼 수 있음)
-    try { await LOCAL.reopen(saved, false); return offlineOpened(); } catch (e) {}
-  }
+  // no login → only the entry window (user 2026-12-09: no use without logging in — the last mp3 folder no longer opens by itself)
   // older app build without the login: the typed token as before
   if (APP.on && !ACC.appLogin && gh && gh.token && store.get("reportWho", "")) {
     try { await LOCAL.useGitHub(gh.repo, gh.token, false); return offlineOpened(); } catch (e) { return tokenDialog(e.message); }
   }
-  offlineDialog();
+  offlineDialog(ACC.loginErr);
 }
-/* after logging in: 닉네임 + 소개받은 닉네임 (a registered nickname), both required for every account until the account
-   has them (user 2026-12-08: people got in without them — a nickname kept only in an old browser skipped the window, and the
-   admin list showed their Google name). Kept with the account (ACC.profile), so asked once per account, not per device. */
-async function askMe() {
-  if (ACC.me.nick && ACC.me.via) return;
-  const needVia = true;
-  const d = document.createElement("dialog");
-  d.className = "uidlg offdlg";
-  d.innerHTML = `<div class="dlg-body"><b>처음 오셨네요 — 닉네임을 정해 주세요</b>
-      <label class="ghform ghfield"><span class="ghlab"><span class="ltreq">*</span>닉네임</span><input type="text" id="ghWho" maxlength="8" autocomplete="off" spellcheck="false"></label>
-      <div class="ghform ghfield"><span class="ghlab">대표색상</span><span id="ghClr"></span></div>
-      <label class="ghform ghfield"${needVia ? "" : " hidden"}><span class="ghlab"><span class="ltreq">*</span>소개받은 닉네임</span><input type="text" id="ghVia" placeholder="소개해 준 사람의 닉네임" maxlength="8" autocomplete="off" spellcheck="false"></label>
-      <div class="ghform ghbtns"><button class="primary" id="ghOpen">시작</button></div>
-    <div class="offerr" id="offErr"></div></div>`;
-  const q = sel => d.querySelector(sel), clr = colorField(store.get("myColor", ""));
-  q("#ghClr").replaceWith(clr.el);
-  q("#ghWho").value = ACC.me.nick || store.get("reportWho", "");
-  q("#ghVia").value = ACC.me.via || store.get("ghVia", "");
-  d.addEventListener("cancel", e => e.preventDefault());
-  document.body.appendChild(d);
-  d.showModal();
-  q(needVia && q("#ghWho").value ? "#ghVia" : "#ghWho").focus();
-  await new Promise(done => {
-    q("#ghOpen").onclick = async () => {
-      const who = q("#ghWho").value.trim(), via = q("#ghVia").value.trim(), err = m => { q("#offErr").textContent = m; };
-      if (!who) { q("#ghWho").focus(); return err("닉네임을 넣어 주세요."); }
-      if (needVia) {
-        let ok = false;
-        try { ok = !!via && await LOCAL.userExists(via); } catch (e) {}
-        if (!ok) { q("#ghVia").focus(); return err(via ? `'${via}' 은(는) 등록된 닉네임이 아닙니다 — 소개해 준 사람의 닉네임을 넣어 주세요.` : "소개받은 닉네임을 넣어 주세요."); }
-      }
-      q("#ghOpen").disabled = true;
-      try { await ACC.profile(who.slice(0, 40), via.slice(0, 40)); }
-      catch (e) { return err("저장하지 못했어요 — " + (e.message || e)); }
-      finally { q("#ghOpen").disabled = false; }
-      store.set("ghVia", via.slice(0, 40));
-      store.set("reportWho", who.slice(0, 40)); store.set("myColor", clr.value);
-      d.close(); d.remove(); done();
-    };
-    d.querySelectorAll("input").forEach(i => { i.onkeydown = e => { if (e.key === "Enter") q("#ghOpen").click(); }; });
-  });
-}
-/* 로그인 없이 (mp3 만 — user request 2026-12-08): LOCAL mode only (mp3 folder · YouTube playlists), no song list from the
-   server, nothing kept on the server; the greeting offers the login */
-async function guestOpened() {
-  ACC.guest = true;
-  ONLINE = false;  // not remembered: logging in later opens as before
-  renderHello();
-  fontApply();
-  setNewInit();
-  $("libInfo").textContent = "";
-  renderOnOff(); renderList();
-}
-/* 입장 창 (user request 2026-12-08): 구글로 로그인 (was 깃허브 — same day) · 로그인 없이 (mp3 만). Can't be closed. */
+/* 입장 창 (user request 2026-12-08): 구글로 로그인 (was 깃허브 — same day). Can't be closed. 닉네임 · 대표색상 · 소개받은 닉네임
+   + the one login button (user 2026-12-09: no use at all without logging in — 로그인 없이 (mp3 만) removed) */
 function offlineDialog(err = "") {
   if (APP.on && !ACC.appLogin) return tokenDialog(err);  // older app build: no login there
   if (!VDB.idx) $("libInfo").textContent = "";
@@ -185,17 +123,34 @@ function offlineDialog(err = "") {
   const d = document.createElement("dialog");
   d.className = "uidlg offdlg";
   d.innerHTML = `<div class="dlg-body"><b>사이버노인정에 오신 걸 환영해요</b>
+      <label class="ghform ghfield"><span class="ghlab"><span class="ltreq">*</span>닉네임</span><input type="text" id="ghWho" maxlength="8" autocomplete="off" spellcheck="false"></label>
+      <div class="ghform ghfield"><span class="ghlab">대표색상</span><span id="ghClr"></span></div>
+      <label class="ghform ghfield"><span class="ghlab"><span class="ltreq">*</span>소개받은 닉네임</span><input type="text" id="ghVia" placeholder="소개해 준 사람의 닉네임" maxlength="8" autocomplete="off" spellcheck="false"></label>
       <div class="ghform ghbtns"><button class="primary" id="ghLogin">구글로 로그인</button></div>
       <div class="ghmade">재생목록이 계정에 저장돼서 다른 기기에서도 그대로예요.</div>
-      <div class="ghform ghbtns"><button id="ghGuest">로그인 없이 (mp3만)</button></div>
-      <div class="ghmade">내 mp3 폴더 · 유튜브 재생목록만 들을 수 있어요. 재생목록은 이 브라우저에만 남아서, 기기를 바꾸거나 기록을 지우면 사라져요.</div>
     <div class="offerr" id="offErr"></div></div>`;
   d.querySelector("#offErr").textContent = err;
   let done = false;
   d.addEventListener("cancel", e => e.preventDefault());  // no Esc
   d.addEventListener("close", () => { if (!done) d.showModal(); });
-  d.querySelector("#ghLogin").onclick = () => { d.querySelectorAll("button").forEach(b => b.disabled = true); ACC.login(); };
-  d.querySelector("#ghGuest").onclick = () => { done = true; d.close(); d.remove(); guestOpened(); };
+  /* 닉네임 · 소개받은 닉네임 before the Google login, both required (user 2026-12-09: a login without them must fail —
+     the Worker refuses it too). An account that already has them keeps its own; the typed ones fill only what it lacks. */
+  const q = s => d.querySelector(s), say = m => { q("#offErr").textContent = m; }, clr = colorField(store.get("myColor", ""));
+  q("#ghClr").replaceWith(clr.el);
+  q("#ghWho").value = store.get("reportWho", ""); q("#ghVia").value = store.get("ghVia", "");
+  q("#ghLogin").onclick = async () => {
+    const who = q("#ghWho").value.trim(), via = q("#ghVia").value.trim();
+    if (!who) { q("#ghWho").focus(); return say("닉네임을 넣어 주세요."); }
+    if (!via) { q("#ghVia").focus(); return say("소개받은 닉네임을 넣어 주세요."); }
+    d.querySelectorAll("button").forEach(b => b.disabled = true);
+    let ok = false;
+    try { ok = await ACC.viaOk(via); }
+    catch (e) { d.querySelectorAll("button").forEach(b => b.disabled = false); return say("확인하지 못했어요 — " + (e.message || e)); }
+    if (!ok) { d.querySelectorAll("button").forEach(b => b.disabled = false); q("#ghVia").focus(); return say(`'${via}' 은(는) 등록된 닉네임이 아니에요 — 소개해 준 사람의 닉네임을 넣어 주세요.`); }
+    store.set("reportWho", who.slice(0, 40)); store.set("ghVia", via.slice(0, 40)); store.set("myColor", clr.value);
+    ACC.login(who, via);
+  };
+  d.querySelectorAll("input").forEach(i => { i.onkeydown = e => { if (e.key === "Enter") q("#ghLogin").click(); }; });
   document.body.appendChild(d);
   d.showModal();
 }
