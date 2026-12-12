@@ -146,10 +146,9 @@
   /* 액티비티 tabs */
   let tab = store.get("act.tab", "kara");
   function renderTab() {
-    const simple = body.classList.contains("simple"), run = shown() && (tab === "run" || simple);
+    const run = shown() && tab === "run";  // 노래방 works in 간단 too (user request 2026-12-12)
     dlg.classList.toggle("act-run", run);
     $("actTabs").querySelectorAll("button").forEach(b => b.classList.toggle("on", (b.dataset.act === "run") === run));
-    $("actTabs").querySelector('[data-act="kara"]').disabled = simple;
   }
   window.actOpen = () => {
     renderTab();

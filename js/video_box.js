@@ -11,9 +11,9 @@ function applySimple() {
   document.body.classList.toggle("simple", SIMPLE);
   $("btnSimple").classList.toggle("on", SIMPLE); $("btnSimple").setAttribute("aria-pressed", SIMPLE);
   // 간단 (user request 2026-11-15): 노래방 · 노래방 모드 buttons off and icon only (CSS) — a mode left on is turned off · the filter folds
-  // the phone's 액티비티 stays (러닝 is there — running_mode.js keeps 노래방 off in it)
+  // the phone's 액티비티 stays, 노래방 in it too (user request 2026-12-12) — only the wide screen's button and 노래방 모드 are off
   for (const b of [$("btnKara"), $("btnKaraMode")]) if (b) b.disabled = SIMPLE;
-  if (SIMPLE && typeof KARA !== "undefined") { if (KARA.mode) KARA.setMode(false); if ($("karaDlg").open && !$("karaDlg").classList.contains("act-run")) $("karaDlg").close(); }
+  if (SIMPLE && typeof KARA !== "undefined") { if (KARA.mode) KARA.setMode(false); if ($("karaDlg").open && !document.body.classList.contains("m")) $("karaDlg").close(); }
   if (SIMPLE) plfFold = true;  // 간단 on folds it; 간단 off leaves it as it is
   renderPlFilter();
 }

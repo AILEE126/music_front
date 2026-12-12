@@ -245,13 +245,15 @@ const VDB = {
   get total() { return this._all ? this._all.length : this.idx ? this.idx.files.reduce((a, b) => a + b.n, 0) : 0; },
   async load() {
     const rd = f => LOCAL.readJson(`${LOCAL.out}/db/${f}`, null);
-    const [idx, kara, flt] = await Promise.all([rd("songs/index.json"), rd("karaoke.json"), rd("filter.json")]);
+    const [idx, kara, flt] = await Promise.all([rd("songs/index.json"),
+      rd("karaoke.json").then(k => { if (k) { this.karaRows = tableRows(k); dispatchEvent(new Event("karatable")); } return k; }),  // 번호 추첨 starts on it at once (karaoke_random.js)
+      rd("filter.json")]);
     this.filter = flt;  // 음원 관리 › 필터 (user request 2026-11-14): category order · symbols · 필터 프리셋 추천 — missing → built-in defaults
     const miss = [!kara && "karaoke.json", !idx && "songs/index.json"].filter(Boolean);
     if (miss.length) throw new Error(`${LOCAL.out}/db 에 ${miss.join(", ")} 이 없습니다. 서버에서 내보내기·올리기를 하세요.`);
     this.idx = idx;
     this.col = Object.fromEntries(idx.cols.map((c, i) => [c, i]));
-    this.kara = new Map(tableRows(kara).map(k => [String(k.vocadb_id), k]));
+    this.kara = new Map(this.karaRows.map(k => [String(k.vocadb_id), k]));
     this.rowById = new Map(); this.items = new Map(); this.blockP = new Map(); this.textP = new Map();
     this.curated = []; this._all = null; this.extra = new Map(); this.prog = null; this.cats = null;
     // 바뀐 곡 (songs/patch.json.gz, user request 2026-11-19 — table_export._songs): a block stays as it was and the day's changed /

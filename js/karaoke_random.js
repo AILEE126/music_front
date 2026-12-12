@@ -8,6 +8,9 @@
    노래방 모드 (user request 2026-11-15) is separate from this window: its on/off button and machine sit on the playlist,
    and it only filters the playlist to songs with that machine's number and shows the number where the sync % sat
    (no songs added, filters untouched). Always off when the screen opens; turns itself off 2 hours after it was turned on.
+   Numbers at once after the app starts (user request 2026-12-12): drawn from the karaoke table alone (karaoke.json, every
+   machine), never waiting for the song blocks — the table kept in this browser from last time first, the new one when it
+   arrives. 곡 정보 (thumbnail · names) comes after, from the one block of the drawn song.
    중복 방지 (2시간) = on/off · 추첨 기록 = the past draws (15 rows, then scroll) with 지난 기록 초기화 (user request 2026-11-15). */
 const KARA_MACHINES = ["TJ", "금영", "DAM", "UGA", "JOYSOUND"];
 const KARA_NODUP_MS = 2 * 60 * 60 * 1000;
@@ -22,6 +25,7 @@ const KARA_BIG = u => {
   if (/nicovideo\.cdn\.nimg\.jp\/thumbnails\/\d+\/\d+\.\d+$/.test(u)) return [u + ".L", u + ".M", u];  // only addresses with the hash have .L / .M
   return [u];
 };
+const KARA_DB = idbKV("music-songs"), KARA_KEY = "karaoke-table";
 const KARA = {
   machine: store.get("kara.machine", ""),
   info: store.get("kara.info", false),  // default off (user request): only the number
@@ -30,7 +34,30 @@ const KARA = {
   modeMachine: store.get("kara.modeMachine", "TJ"),  // the playlist's machine, apart from the draw window's
   old: false,  // 구형 기기: always off when the screen opens — the newest machines are the default (user request 2026-11-15)
   cur: null,
-  pool(m) { return (VDB.curated || []).filter(it => it.nums && /\d/.test(it.nums[m] || "") && !(this.old && it.only && it.only[m])); },
+  table: null,  // songs of the karaoke table (light items: names + numbers) — null until the first one is here
+  note: "",
+  setTable(rows) {
+    this.table = [...new Map(rows.map(k => [String(k.vocadb_id), k])).values()].map(k => {
+      const i = VDB.karaInfo(k), def = k.title_ja || k.title_ko || "";
+      return {site: "stream", name: `vocadb_${k.vocadb_id}`, vocadb: String(k.vocadb_id), title: k.title_ko || def, def, defJa: true,
+              singer: k.singer || "", composer: k.composer || "", nums: i.nums, only: i.only};
+    });
+    this.tableOk();
+    if ($("karaDlg").open) { this.machines(); this.render(this.note); }
+  },
+  /* the drawn song's full item (thumbnail · other names) for 곡 정보: only its block is read, the number never waits for it */
+  async fill() {
+    const c = this.cur;
+    if (!c || !this.info || c instanceof VSong) return;
+    try {
+      if (!VDB.prog) await new Promise(r => addEventListener("vdbprog", r, {once: true}));  // the index isn't here yet
+      if (this.cur !== c) return;
+      await VDB.ensure([c.vocadb]);
+    } catch (e) { return; }  // no info — the number stays
+    const it = VDB.itemById(c.vocadb);
+    if (it && this.cur === c) { this.cur = it; this.render(this.note); }
+  },
+  pool(m) { return (this.table || []).filter(it => it.nums && /\d/.test(it.nums[m] || "") && !(this.old && it.only && it.only[m])); },
   /* drawn history [{m, n, t}] — kept in this browser, entries older than 2 hours dropped */
   history() { const now = Date.now(); return store.get("kara.history", []).filter(h => now - h.t < KARA_NODUP_MS); },
   draw() {
@@ -52,6 +79,7 @@ const KARA = {
   },
   render(note = "") {
     const m = this.machine;
+    this.note = note;
     document.querySelectorAll("#karaMachines button").forEach(b => b.classList.toggle("on", b.dataset.m === m));
     $("karaInfo").classList.toggle("on", this.info);
     $("karaNodup").classList.toggle("on", this.nodup);
@@ -78,12 +106,13 @@ const KARA = {
     if (it) $("karaSong").innerHTML = `<div class="kt">${esc(titleOf(it))}</div>`
       + `<div class="ko">${esc((titleNames(it).length > 1 ? titleNames(it).slice(1) : titleNames(it)).join(" · "))}</div>`
       + `<div class="kp">${[it.composer && `작곡 ${esc(it.composer)}`, it.singer && `노래 ${esc(it.singer)}`].filter(Boolean).join(" · ") || "&nbsp;"}</div>`;
+    this.fill();
   },
   /* 지난 추첨 기록 (newest first, last 2 hours): time · machine · number · song */
   renderHist() {
     const hs = this.history().reverse();
     $("karaReset").disabled = !hs.length;
-    const title = h => h.title || ((VDB.curated || []).find(it => it.nums && it.nums[h.m] === h.n) || {}).title || "";
+    const title = h => h.title || ((this.table || []).find(it => it.nums[h.m] === h.n) || {}).title || "";
     const hm = t => new Date(t).toLocaleTimeString("ko-KR", {hour: "2-digit", minute: "2-digit"});
     $("karaHistList").innerHTML = hs.length
       ? hs.map(h => `<div class="khrow"><span class="kht">${hm(h.t)}</span><span class="khm">${esc(h.m)}</span><b class="khn" style="--bc:${this.color(h.m)}">${esc(h.n)}</b><span class="khs">${esc(title(h))}</span></div>`).join("")
@@ -103,7 +132,10 @@ const KARA = {
   },
   open(then) {  // the last drawn number stays — reopening shows the window as it was (user request 2026-11-15)
     $("karaDlg").showModal();
-    withBusy($("karaDlg"), () => { this.machines(); this.render(); if (then) then(); });  // window first, counting after (user request)
+    const show = () => { this.machines(); this.render(this.note); if (then) then(); };
+    if (this.table) return show();
+    withBusy($("karaDlg"), show, () => this.tableP);  // only the very first time in this browser
+    $("karaDlg").dataset.busy = "노래방 번호 받는 중…";
   },
   /* 노래방 모드: the playlist shows (and ⏭ plays) only songs with the machine's number */
   applyFilter() {
@@ -137,6 +169,11 @@ const KARA = {
     store.set("kara.prevF", null);
   },
 };
+KARA.tableP = new Promise(r => { KARA.tableOk = r; });
+{ const fresh = () => { KARA.setTable(VDB.karaRows); KARA_DB("put", KARA_KEY, VDB.karaRows).catch(() => {}); };
+  addEventListener("karatable", fresh);
+  if (VDB.karaRows) fresh();  // arrived before this file ran
+  else KARA_DB("get", KARA_KEY).then(rows => { if (rows && !VDB.karaRows) KARA.setTable(rows); }).catch(() => {}); }
 /* 노래방 모드: the playlist shows the picked machine's number in the sync % spot */
 const pctPlain = pctHtml;
 pctHtml = it => {
